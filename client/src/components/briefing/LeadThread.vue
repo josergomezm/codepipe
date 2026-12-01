@@ -63,11 +63,20 @@ onMounted(async () => {
 // The first brief creates the thread — open it as soon as it exists.
 watch(threadId, (id) => { if (id && loaded.value) void openThread(id) })
 
+/** The page hosting the thread. */
+const hostPath = router.currentRoute.value.path
+
 onUnmounted(() => {
   gone = true
   // Only if you're still on the thread (opening a chat from the brief moved on).
   if (!threadId.value || sessions.activeSessionId !== threadId.value) return
   disconnect()
+  // Hidden on the same page (Today's phone tabs, a resize): let go of the
+  // thread, but don't open a chat behind it — an open chat counts as read.
+  if (router.currentRoute.value.path === hostPath) {
+    sessions.deselectSession({ forget: false })
+    return
+  }
   if (previous && previous !== threadId.value) void sessions.selectSession(previous)
   else {
     // Nothing was open before: hand back your saved last chat, if any.
@@ -95,7 +104,19 @@ const scheduleKey = computed({
   },
   set: (key: string) => {
     const option = SCHEDULES.find((o) => o.key === key)
-    if (option) void leadStore.saveSchedule({ ...option.schedule })
+    // Keep the cutoff: the picker's presets don't carry one.
+    if (option) void leadStore.saveSchedule({ ...leadStore.status?.schedule, ...option.schedule })
+  },
+})
+
+/** When today's #1 is due (the server keeps it at least an hour after the brief). */
+const CUTOFF_HOURS = [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]
+const hourLabel = (h: number) => new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: 'numeric' })
+const cutoffHour = computed({
+  get: () => leadStore.status?.schedule.cutoffHour ?? 18,
+  set: (h: number) => {
+    const s = leadStore.status?.schedule
+    if (s) void leadStore.saveSchedule({ ...s, cutoffHour: h })
   },
 })
 
@@ -151,6 +172,14 @@ const ENDED: Record<string, string> = { waiting_on_you: 'Your turn', pending_act
         title="When the daily brief runs"
       >
         <option v-for="o in SCHEDULES" :key="o.key" :value="o.key">{{ o.label }}</option>
+      </select>
+      <select
+        v-model="cutoffHour"
+        class="rounded-md border border-gray-200 bg-white px-1.5 py-1 text-xs text-gray-600 focus:outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
+        title="When today's #1 is due"
+        aria-label="When today's #1 is due"
+      >
+        <option v-for="h in CUTOFF_HOURS" :key="h" :value="h">#1 due by {{ hourLabel(h) }}</option>
       </select>
       <div class="flex-1" />
       <button class="flex items-center gap-1 rounded-md px-2 py-1 text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800" @click="modal = 'focus'">

@@ -136,6 +136,7 @@ The server reads these environment variables:
 - **Terminal tab** — a real shell (PowerShell on Windows, `$SHELL` elsewhere; override with `CODEPIPE_SHELL`) in the project folder. It keeps running across tabs, reloads and devices, and replays its scrollback when you reconnect; a key bar adds Tab/Esc/Ctrl+C/arrows on phones
 - **Stop button** to cancel an in-flight turn, and input **queueing** so messages sent mid-turn run in order instead of interrupting
 - **Lead assistant & daily brief** — your team lead reads your open chats, git activity and action items each morning (or on "Brief me now"), checks them against your Focus list, and posts a brief in its own read-only thread: today's order (up to 5, #1 first), items that stopped moving, what's waiting on you, whether your focus shifted, what got done, what to clean up (see [docs/lead-assistant-plan.md](docs/lead-assistant-plan.md))
+- **Today** — the app opens on the lead's order: #1 in a card you answer in place, with a countdown to its cutoff, the rest queued below, and the lead's thread beside it (see [docs/today-queue-plan.md](docs/today-queue-plan.md))
 - **"Your turn" / "Pending" chips** on chats in the sidebar — when an agent's last reply asks you something, or leaves work uncommitted, undeployed or blocked
 - **Per-session model selection** — a dynamic dropdown for providers that advertise their models (Kiro, Antigravity), a free-text override for those that don't (Claude Code)
 - **Installable PWA** with **push notifications** when an agent finishes — use it on your phone like Slack

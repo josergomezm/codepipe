@@ -28,6 +28,8 @@ function refetch(collection: string) {
   switch (collection) {
     case 'sessions':
       void sessions.fetchSessions()
+      // A reply in a chat on today's order clears it.
+      useLeadStore().chatsChanged()
       break
     case 'projects':
       void projects.fetchProjects()
@@ -37,12 +39,14 @@ function refetch(collection: string) {
       break
     case 'actions':
       void team.fetchActions()
+      void useLeadStore().fetchToday()
       break
     case 'personas':
       void team.fetchPersonas()
       break
     case 'lead':
       void useLeadStore().fetchStatus()
+      void useLeadStore().fetchToday()
       break
     // 'standup' state has no store of its own — views fetch it on demand.
   }

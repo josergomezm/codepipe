@@ -5,6 +5,11 @@ const router = createRouter({
   history: createWebHistory(),
   routes: [
     {
+      path: '/today',
+      name: 'today',
+      component: () => import('../views/TodayView.vue'),
+    },
+    {
       path: '/actions',
       name: 'actions',
       component: () => import('../views/ActionsView.vue'),

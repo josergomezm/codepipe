@@ -8,6 +8,10 @@
   "background_color": "#0a0a0a",
   "theme_color": "#863bff",
   "orientation": "portrait-primary",
+  "shortcuts": [
+    { "name": "Today", "short_name": "Today", "description": "Today's order, #1 first", "url": "/today" },
+    { "name": "Message the lead", "short_name": "Lead", "description": "Open the lead's thread, ready to type", "url": "/today#lead" }
+  ],
   "icons": [
     {
       "src": "/favicon.svg",

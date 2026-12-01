@@ -3,6 +3,8 @@ import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUiStore } from '@/stores/ui'
 import { useTeamStore } from '@/stores/team'
+import { useLeadStore } from '@/stores/lead'
+import { useNow } from '@/composables/useNow'
 import NewSessionButton from '@/components/NewSessionButton.vue'
 import TeamList from '@/components/TeamList.vue'
 import ProjectList from '@/components/ProjectList.vue'
@@ -12,6 +14,23 @@ import DarkModeToggle from '@/components/DarkModeToggle.vue'
 
 const ui = useUiStore()
 const team = useTeamStore()
+const lead = useLeadStore()
+const now = useNow()
+
+/** Today's badge: what's cleared of the order, or done. */
+const todayBadge = computed(() => {
+  const t = lead.today
+  if (!t?.date || !lead.todayTotal) return null
+  if (!t.open.length) return { text: 'Done', title: 'All of today cleared', cls: 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300' }
+  const late = !!t.cutoffAt && now.value > t.cutoffAt
+  return {
+    text: `${t.cleared.length} / ${lead.todayTotal}`,
+    title: `${t.cleared.length} of ${lead.todayTotal} cleared${late ? ' — #1 is late' : t.carried ? ' — left over from an earlier day' : ''}`,
+    cls: late || t.carried
+      ? 'bg-orange-500 text-white dark:bg-orange-600'
+      : 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300',
+  }
+})
 const route = useRoute()
 const router = useRouter()
 
@@ -57,6 +76,21 @@ onMounted(() => {
 
     <!-- Scrollable content -->
     <div class="flex flex-1 flex-col gap-4 overflow-y-auto px-2 pb-4">
+      <!-- Today: the lead's order, the first place to look -->
+      <button
+        class="flex items-center gap-2 rounded-lg px-2 py-2 text-left transition"
+        :class="route.path === '/today'
+          ? 'bg-violet-100 text-violet-800 dark:bg-violet-900/30 dark:text-violet-200'
+          : 'text-gray-800 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800'"
+        @click="navigate('/today')"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4 shrink-0 text-violet-600 dark:text-violet-400" aria-hidden="true">
+          <path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm.75-13a.75.75 0 0 0-1.5 0v5c0 .199.079.39.22.53l3 3a.75.75 0 1 0 1.06-1.06l-2.78-2.78V5Z" clip-rule="evenodd" />
+        </svg>
+        <span class="flex-1 truncate text-sm font-semibold">Today</span>
+        <span v-if="todayBadge" class="shrink-0 rounded-full px-1.5 text-[10px] font-semibold tabular-nums" :class="todayBadge.cls" :title="todayBadge.title">{{ todayBadge.text }}<span class="sr-only">: {{ todayBadge.title }}</span></span>
+      </button>
+
       <TeamList />
 
       <!-- Workspace pages -->

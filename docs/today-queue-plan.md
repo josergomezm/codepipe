@@ -1,6 +1,6 @@
 # Today queue, lead nudges & stage images — plan
 
-Status: **phase 1 done**; phases 2–6 planned.
+Status: **phases 1–2 done**; phases 3–6 planned.
 Updated: 2026-12-01.
 Mockups: the "Lead & Action Items layouts" design canvas (rounds 2 and 3).
 
@@ -92,33 +92,46 @@ choose.
     plus an optional `moved` and `reason`. The reason goes into the next
     brief's prompt, never into the chat.
   - `GET /api/lead/today` returns the view.
-- **Left for phase 2:** the client callers of the two routes, "It's blocked" (the client marks the item not blocking
-  and moves it down), and a control to set the cutoff.
+- Phase 2 added the client callers, "It's blocked" and the cutoff picker.
 
-## Phase 2 — Today page (client)
+## Phase 2 — Today page (client) — done
 
-- A new `/today` route and a "Today" entry at the top of the sidebar, with a
-  `cleared / total` badge. It's where the app opens when no `?session=` is
-  given. Chat deep links keep working. The installed app (`start_url: "/"`)
-  therefore opens on Today.
-- **App-icon shortcuts.** Add `shortcuts` to `client/public/manifest.webmanifest`
-  so a long-press on the CodePipe icon offers "Today" (`/today`) and "Message
-  the lead" (`/today#lead`, which focuses the lead's input). Give each a PNG
-  icon (Android ignores SVG here). Android only picks them up when the PWA is
-  reinstalled or updated, so check on the phone.
-- **Hero card for #1:**
-  - a countdown ring to `cutoffAt`. It also shows the time as text ("2h 14m
-    left"), so it isn't colour-only and screen readers can read it.
-  - big answer buttons (decision options, steps, or "Open chat")
-  - small links underneath: skip (asks why), snooze, not blocking
-- **Queue column:** items 2–5 fade the further down they are. On a phone, the
-  queue sits under the card.
+- **`/today` and the sidebar.** A "Today" entry tops the sidebar, with a
+  `cleared / total` badge. It turns orange once #1 is past its cutoff or the
+  order is left over from an earlier day, and green when everything is
+  cleared. The app opens on Today when it starts at `/`; chat deep links
+  (`?session=`) and workspace URLs stay as they are.
+- **App-icon shortcuts.** The manifest has "Today" (`/today`) and "Message
+  the lead" (`/today#lead`, which opens the lead's tab and focuses its
+  composer). They have no icons of their own (the app has no PNGs yet), so
+  Android shows the app icon. Android picks shortcuts up only when the PWA is
+  reinstalled or updated: check on the phone.
+- **The card for #1:**
+  - `CountdownRing` drains toward `cutoffAt`, going violet → amber → orange →
+    red when late. It writes the time out ("40m left") and has an
+    `aria-label`. Its animation is `motion-safe` only.
+  - **An item:** the card is the item's own `ActionItemCard` (answer options,
+    steps, snooze, won't do). No second set of actions.
+  - **A chat:** the card quotes its question and has a big "Open" button.
+  - **Skip for now:** quick reasons ("It's blocked", "Not today", "Waiting on
+    someone") or your own words. #1 moves to the end and the reason goes to
+    the next brief. "It's blocked" is a skip reason, not a change to the item:
+    *non-blocking* means "blocks nothing", which is the opposite.
+- **Below the card:** items 2–5, fading, each with "Do first". Then a folded
+  "Cleared today" list.
 - **Above the card:** the progress bar. The streak joins it in phase 6.
-- **The lead's thread under the card:** the existing `MessageList` and
-  `ChatInput`. They follow the sessions store's single `activeSessionId`, so
-  Today sets that to the lead's thread, the way the lead's page does now.
-- **No duplicate actions.** Reuse the actions `ActionItemCard` already has.
-- **Motion.** Pulsing and ring animations respect `prefers-reduced-motion`.
+- **The lead's thread** (`LeadThread`, which borrows the active session as the
+  lead's page does) sits beside the order from `lg` up. On narrower screens
+  it's behind a tab with an unread dot, and mounted only while that tab is
+  open: an open chat counts as read.
+- **Cutoff picker** ("#1 due by 6 PM") in the lead's toolbar.
+- **Live updates.** The lead store holds `today`, and refetches on `lead`,
+  `actions` change events. A `sessions` event refetches only when a chat is
+  on the order, 2 s after things settle. A read that started before a reorder
+  is dropped.
+  `useNow` is one shared 30-second clock for countdowns.
+- Checked in the app at 375 px and 1280 px, with a sample order put into the
+  page's store (no brief run).
 
 ## Phase 3 — Lead button on every other page
 

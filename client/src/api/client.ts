@@ -1005,6 +1005,8 @@ export interface BriefSchedule {
   enabled: boolean
   hour: number
   weekdaysOnly: boolean
+  /** When today's #1 is due (local hour); absent = 18. */
+  cutoffHour?: number
 }
 
 export interface LeadStatus {
@@ -1029,6 +1031,33 @@ export function saveBriefSchedule(schedule: BriefSchedule): Promise<{ schedule: 
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ schedule }),
+  })
+}
+
+/** Today's order as it stands (server: TodayView in lead/today.ts). */
+export interface TodayView {
+  /** The day the order was set for (null before the first brief). */
+  date: string | null
+  setAt: number | null
+  /** From an earlier day: what was left open. */
+  carried: boolean
+  open: TodayEntry[]
+  cleared: TodayEntry[]
+  skipped: { text: string; reason: string; at: number }[]
+  /** When today's #1 is due (null on a day off). */
+  cutoffAt: number | null
+}
+
+export function fetchToday(): Promise<TodayView> {
+  return request<TodayView>('/api/lead/today')
+}
+
+/** Reorder today's open entries (every one, by item or chat id); `moved` + `reason`: what you moved down, and why. */
+export function reorderToday(order: string[], moved?: string, reason?: string): Promise<TodayView> {
+  return request<TodayView>('/api/lead/today/order', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ order, ...(moved ? { moved, reason } : {}) }),
   })
 }
 

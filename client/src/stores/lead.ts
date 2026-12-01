@@ -1,13 +1,14 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import * as api from '@/api/client'
-import type { BriefSchedule, FocusItem, LeadStatus } from '@/api/client'
+import type { BriefSchedule, FocusItem, LeadStatus, TodayView } from '@/api/client'
 import { useSessionsStore } from '@/stores/sessions'
 
 /**
  * The lead assistant, client side: who leads and their thread, your Focus
  * list, the brief schedule, and whether the thread has something you haven't
- * read — the same unread check chats use, on the lead's session.
+ * read — the same unread check chats use, on the lead's session — and
+ * today's order (what to do, #1 first).
  */
 export const useLeadStore = defineStore('lead', () => {
   const sessions = useSessionsStore()
@@ -58,8 +59,64 @@ export const useLeadStore = defineStore('lead', () => {
   async function saveSchedule(schedule: BriefSchedule) {
     if (status.value) status.value = { ...status.value, schedule }
     try { await api.saveBriefSchedule(schedule) } catch { /* the refetch shows the truth */ }
-    await fetchStatus()
+    await Promise.all([fetchStatus(), fetchToday()])
   }
 
-  return { status, focus, unread, unreadLabel, fetchStatus, saveFocus, runBrief, saveSchedule }
+  // ----- Today's order -----
+
+  const today = ref<TodayView | null>(null)
+  /** #1 — what to do now. */
+  const current = computed(() => today.value?.open[0] ?? null)
+  const todayTotal = computed(() => (today.value ? today.value.open.length + today.value.cleared.length : 0))
+
+  /** Bumped by every write, so a read that started before it can't put the old order back. */
+  let version = 0
+
+  /** Refetch today's order. Calls while one is in flight fold into one more. */
+  let fetching: Promise<void> | null = null
+  let again = false
+  function fetchToday(): Promise<void> {
+    if (fetching) { again = true; return fetching }
+    fetching = (async () => {
+      do {
+        again = false
+        const seen = version
+        try {
+          const next = await api.fetchToday()
+          if (seen === version) today.value = next
+        } catch { /* keep the last known */ }
+      } while (again)
+      fetching = null
+    })()
+    return fetching
+  }
+
+  /**
+   * A chat changed. Only worth a refetch when a chat is on today's order (a
+   * reply there clears it), and chats change in bursts while a reply
+   * streams — so once things settle.
+   */
+  let chatTimer: ReturnType<typeof setTimeout> | undefined
+  function chatsChanged() {
+    if (!today.value?.open.some((e) => e.sessionId)) return
+    clearTimeout(chatTimer)
+    chatTimer = setTimeout(() => void fetchToday(), 2000)
+  }
+
+  /** Reorder the open entries; `moved` + `reason`: what you moved down and why (read by the next brief). */
+  async function reorderToday(order: string[], moved?: string, reason?: string): Promise<string | null> {
+    version++
+    try {
+      today.value = await api.reorderToday(order, moved, reason)
+      return null
+    } catch (e) {
+      await fetchToday()
+      return e instanceof Error ? e.message : "Could not change today's order"
+    }
+  }
+
+  return {
+    status, focus, unread, unreadLabel, fetchStatus, saveFocus, runBrief, saveSchedule,
+    today, current, todayTotal, fetchToday, chatsChanged, reorderToday,
+  }
 })

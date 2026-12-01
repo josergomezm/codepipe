@@ -47,6 +47,7 @@ function onVisibilityChange() {
     sessionsStore.fetchSessions()
     teamStore.fetchTodos()
     teamStore.fetchActions()
+    void leadStore.fetchToday()
   }
 }
 
@@ -66,9 +67,10 @@ onMounted(async () => {
     // Clean the URL so a refresh doesn't keep forcing this session.
     window.history.replaceState({}, '', window.location.pathname)
   } else {
-    // Bring back your last chat quietly — on the chat page now, or the first
-    // time you go there. A workspace URL (/actions, a team member…) stays put.
+    // The app opens on Today. Your last chat comes back quietly the first
+    // time you go to the chat page; a workspace URL (/actions…) stays put.
     await router.isReady()
+    if (router.currentRoute.value.path === '/') await router.replace('/today')
     if (router.currentRoute.value.name === 'chat') sessionsStore.restoreLastChat()
     else {
       const stop = router.afterEach((to) => {
@@ -89,6 +91,7 @@ onMounted(async () => {
   }
 
   document.addEventListener('visibilitychange', onVisibilityChange)
+  void leadStore.fetchToday()
   startEvents()
 })
 
