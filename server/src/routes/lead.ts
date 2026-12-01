@@ -1,6 +1,6 @@
 import { Router } from 'express'
-import { TodayOrderError, type LeadService } from '../lead/lead-service.js'
-import { PutBriefScheduleRequestSchema, PutFocusRequestSchema, PutTodayOrderRequestSchema } from '../schemas.js'
+import { LeadMessageError, TodayOrderError, type LeadService } from '../lead/lead-service.js'
+import { LeadMessageRequestSchema, PutBriefScheduleRequestSchema, PutFocusRequestSchema, PutTodayOrderRequestSchema } from '../schemas.js'
 import { log } from '../logger.js'
 
 /** The lead assistant: /api/lead */
@@ -80,6 +80,26 @@ export function createLeadRoutes(lead: LeadService): Router {
       }
       log.error('api', "Failed to reorder today's order", err)
       res.status(500).json({ error: "Failed to reorder today's order" })
+    }
+  })
+
+  // POST /api/lead/message — say something to the lead without opening its thread;
+  // answers at once (202), the reply lands in the thread
+  router.post('/message', async (req, res) => {
+    const parsed = LeadMessageRequestSchema.safeParse(req.body)
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.format() })
+      return
+    }
+    try {
+      res.status(202).json(await lead.message(parsed.data.text))
+    } catch (err) {
+      if (err instanceof LeadMessageError) {
+        res.status(409).json({ error: err.message })
+        return
+      }
+      log.error('api', 'Failed to message the lead', err)
+      res.status(500).json({ error: 'Failed to message the lead' })
     }
   })
 

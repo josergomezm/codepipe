@@ -22,6 +22,8 @@ import { reorder, resolveToday, scheduleOf, type TodayView } from './today.js'
 
 /** A reorder that doesn't match today's open entries (a 400, not a 500). */
 export class TodayOrderError extends Error {}
+/** A message the lead can't take now (no team, a brief being written, a provider that can't lead) — a 409, not a 500. */
+export class LeadMessageError extends Error {}
 
 const WORKSPACE_PROJECT_NAME = 'Workspace'
 const DAY = 86_400_000
@@ -143,6 +145,32 @@ export class LeadService {
     })
     if (error) throw new TodayOrderError(error)
     return this.today(now)
+  }
+
+  /**
+   * Send a message to the lead's thread from anywhere (the lead button's
+   * sheet), without the thread being the open chat. It queues behind a
+   * running turn, like any message; the reply lands in the thread.
+   */
+  async message(text: string): Promise<{ sessionId: string }> {
+    // A message queued behind the brief is dropped if the brief times out
+    // and is cancelled — and the sender isn't watching the thread to see it.
+    if (this.briefRunning) {
+      const persona = await this.leadPersona()
+      throw new LeadMessageError(`${persona?.name ?? 'Your lead'} is writing your brief — try again in a minute`)
+    }
+    let session: Session | null
+    try {
+      session = await this.ensureLeadSession()
+    } catch (err) {
+      // e.g. a provider that can't run read-only: say why, as the brief does.
+      throw new LeadMessageError(err instanceof Error ? err.message : 'The lead is unavailable')
+    }
+    if (!session) throw new LeadMessageError('No team yet — add a team lead first')
+    // A brief may have started while the thread was being set up.
+    if (this.briefRunning) throw new LeadMessageError('Your lead is writing your brief — try again in a minute')
+    this.sessionManager.handleInput(session.id, text)
+    return { sessionId: session.id }
   }
 
   private userChats(): Promise<Session[]> {

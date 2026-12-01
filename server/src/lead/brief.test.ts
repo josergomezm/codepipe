@@ -402,6 +402,26 @@ describe('lead routes (brief)', () => {
     expect((await request(app()).put('/api/lead/today/order').send({ order: ['not-a-uuid'] })).status).toBe(400)
   })
 
+  it('POST /message sends to the lead\'s thread without opening it; 400 when empty, 409 with no team', async () => {
+    expect((await request(app()).post('/api/lead/message').send({ text: '  ' })).status).toBe(400)
+    expect((await request(app()).post('/api/lead/message').send({ text: 'Hi' })).status).toBe(409)
+    await world()
+    const res = await request(app()).post('/api/lead/message').send({ text: 'Move the split to tomorrow' })
+    expect(res.status).toBe(202)
+    const thread = manager.getSession(res.body.sessionId)!
+    expect(thread.messages.some((m) => m.role === 'user' && m.content === 'Move the split to tomorrow')).toBe(true)
+    await vi.waitFor(() => expect(manager.isBusy(thread.id)).toBe(false), { timeout: 10_000 })
+  }, 20_000)
+
+  it("POST /message says to try later while the brief is being written (a queued message could be dropped)", async () => {
+    await world()
+    expect((await lead.runBrief({ scheduled: false })).ran).toBe(true)
+    const res = await request(app()).post('/api/lead/message').send({ text: 'Hi' })
+    expect(res.status).toBe(409)
+    expect(res.body.error).toContain('writing your brief')
+    await lead.whenIdle()
+  }, 20_000)
+
   it('PUT /schedule keeps the cutoff when a schedule comes without one', async () => {
     await request(app()).put('/api/lead/schedule').send({ schedule: { enabled: true, hour: 9, weekdaysOnly: false, cutoffHour: 16 } })
     const res = await request(app()).put('/api/lead/schedule').send({ schedule: { enabled: true, hour: 8, weekdaysOnly: true } })

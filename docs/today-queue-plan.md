@@ -1,6 +1,6 @@
 # Today queue, lead nudges & stage images — plan
 
-Status: **phases 1–2 done**; phases 3–6 planned.
+Status: **phases 1–3 done**; phases 4–6 planned.
 Updated: 2026-12-01.
 Mockups: the "Lead & Action Items layouts" design canvas (rounds 2 and 3).
 
@@ -133,33 +133,43 @@ choose.
 - Checked in the app at 375 px and 1280 px, with a sample order put into the
   page's store (no brief run).
 
-## Phase 3 — Lead button on every other page
+## Phase 3 — Lead button on every other page — done
 
-- A floating button with the current stage image (or the lead's avatar) inside
-  a ring that drains toward the cutoff, and a badge with the number of items
-  still open.
-- **Peek bubble:** a short bubble shows one line about #1 with **Do it now**
-  and **Later**. It never stacks. It shows:
-  - when a stage changes
-  - once when you open the app while #1 is still open, so opening mid-stage
-    doesn't leave you with only the ring and the badge
+- **`LeadFab`** (mounted in `App.vue`) shows on every page but Today and the
+  lead's own page (both already show the lead), while
+  something on the order is open. It holds the lead's avatar inside the
+  countdown ring (`CountdownRing small`, with the avatar in its slot) and a
+  badge with how many are left; the badge turns red when #1 is late. It sits
+  higher on the chat page, clear of the message box.
+- **Stages.** `useCountdown` (shared with `CountdownRing`) turns the cutoff
+  into a tone: calm, then warn under 3h, urgent under 1h, then late. The tone
+  is the nudge stage. Phase 4's phone banners use the same thresholds.
+- **The bubble** shows one line about #1 with **Do it now** (opens Today) and
+  **Later**. It shows once per `date : #1 : stage`, so:
+  - it appears on the first page you go to after opening the app (which opens
+    on Today, where the button is hidden), while #1 is open and not
+    dismissed at its stage
+  - it reappears when the stage changes or a new #1 comes up
+  - "Later" is kept in `localStorage`
   
-  **Later** hides it until the next stage. It's a bubble, never a pop-up that
-  blocks the screen.
+  Opening the sheet counts as answering it. Its border takes the stage
+  colour. A screen reader hears it once per stage, from a live region that's
+  always mounted. It's never a pop-up that blocks the screen.
+- **The sheet** (`SheetModal`) has two tabs:
+  - **Needs you:** the open entries in order; tapping one goes to Today.
+  - **Chat:** the lead's latest finished reply to you (`MarkdownContent`,
+    never raw HTML; not the brief's own sign-off) and a box that sends
+    through `POST /api/lead/message`. While a brief is being written it
+    answers 409 "try again in a minute": a message queued behind the brief
+    would be dropped if the brief timed out. The server queues it
+    on the lead's thread with `handleInput`, so the active chat doesn't
+    switch. "Full thread" opens `/today#lead`.
 - **Not doing: native Android chat bubbles.** They need a native app with its
   own push setup (Firebase); a PWA can't post one. Revisit only if the banners
   and this bubble prove easy to ignore.
-- **Sheet:** tapping opens a sheet with two tabs, Needs you and Chat. "Full
-  view" goes to `/today`. Hidden on `/today`. On a phone, the sheet takes the
-  full width.
-- **The Chat tab can't reuse `MessageList`/`ChatInput` as they are.** Both
-  follow the one active session, and on these pages that's the project chat.
-  For v1:
-  - The Chat tab shows the lead's latest message, plus a small input that
-    sends to the lead's thread by its session id without switching the active
-    session. Check that the send path takes an explicit session id.
-  - The full thread stays on `/today`.
-  - A session-scoped `MessageList` is a later refactor, not part of this plan.
+- Checked in the app with a sample order put into the page's store: 1280 px
+  (40m left, orange; sheet and Chat tab) and 375 px on a chat page (late, red;
+  clear of the composer; "Later" quiets it). No message was sent.
 
 ## Phase 4 — Nudge stages and phone banners
 

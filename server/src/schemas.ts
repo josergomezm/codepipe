@@ -498,6 +498,9 @@ export const PutFocusRequestSchema = z.object({ focus: FocusListSchema })
 
 export const PutBriefScheduleRequestSchema = z.object({ schedule: BriefScheduleSchema })
 
+/** A message to the lead's thread from outside it (the lead button's sheet). */
+export const LeadMessageRequestSchema = z.object({ text: z.string().trim().min(1).max(20_000) })
+
 /**
  * Reorder today's open entries (each by its item or chat id). `moved` and
  * `reason`: what you moved down and why — read by the next brief (a reason

@@ -1061,6 +1061,15 @@ export function reorderToday(order: string[], moved?: string, reason?: string): 
   })
 }
 
+/** Say something to the lead without opening its thread; the reply lands there. */
+export function messageLead(text: string): Promise<{ sessionId: string }> {
+  return request<{ sessionId: string }>('/api/lead/message', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  })
+}
+
 export function fetchLeadStatus(): Promise<LeadStatus> {
   return request<LeadStatus>('/api/lead')
 }
