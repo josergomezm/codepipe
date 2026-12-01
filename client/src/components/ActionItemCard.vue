@@ -5,9 +5,10 @@ import { useTeamStore } from '@/stores/team'
 import { useUiStore } from '@/stores/ui'
 import { useProjectsStore } from '@/stores/projects'
 import { useSessionsStore } from '@/stores/sessions'
+import { useLeadStore } from '@/stores/lead'
 import PersonaAvatar from '@/components/PersonaAvatar.vue'
 import * as api from '@/api/client'
-import type { ActionItem } from '@/api/client'
+import { STALLED_LABEL, type ActionItem } from '@/api/client'
 import { dayLabel } from '@/lib/files'
 
 /**
@@ -21,8 +22,10 @@ const props = withDefaults(
     item: ActionItem
     /** Show the "for idea" chip (off inside the idea's own modal). */
     showIdea?: boolean
+    /** Show where it sits in today's order (off on Today itself). */
+    showRank?: boolean
   }>(),
-  { showIdea: true },
+  { showIdea: true, showRank: true },
 )
 const emit = defineEmits<{ navigate: [] }>()
 
@@ -30,6 +33,7 @@ const teamStore = useTeamStore()
 const ui = useUiStore()
 const projectStore = useProjectsStore()
 const sessionStore = useSessionsStore()
+const leadStore = useLeadStore()
 const router = useRouter()
 
 /** One-click answer for legacy decisions whose options live in the notes. */
@@ -61,6 +65,9 @@ const project = computed(() => projectStore.allProjects.find((p) => p.id === pro
 const snoozed = computed(() => !!props.item.snoozedUntil && props.item.snoozedUntil > Date.now())
 /** Closed during this visit — show where the answer went. */
 const justClosed = computed(() => !isOpen.value && teamStore.recentlyClosedIds.has(props.item.id))
+/** The lead's view of it: its place in today's order, and its verdict if it stalled. */
+const rank = computed(() => (props.showRank && isOpen.value ? leadStore.todayRank.get(props.item.id) ?? null : null))
+const verdict = computed(() => (isOpen.value ? leadStore.verdicts.get(props.item.id) ?? null : null))
 const longNotes = computed(() => (props.item.notes?.length ?? 0) > 160)
 const showProgress = ref(false)
 
@@ -341,6 +348,23 @@ function openBoard() {
             >Delete</button>
           </div>
         </div>
+      </div>
+
+      <!-- The lead's view: today's order, and its verdict on a stalled item -->
+      <div v-if="rank || verdict" class="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+        <button
+          v-if="rank"
+          class="rounded-full bg-violet-100 px-1.5 py-0.5 font-semibold text-violet-700 hover:bg-violet-200 dark:bg-violet-900/40 dark:text-violet-300 dark:hover:bg-violet-900/60"
+          :title="`#${rank} on today's order — open Today`"
+          @click="router.push('/today'); emit('navigate')"
+        >Today #{{ rank }}</button>
+        <span
+          v-if="verdict"
+          class="rounded-full bg-amber-100 px-1.5 py-0.5 font-medium text-amber-800 dark:bg-amber-900/30 dark:text-amber-300"
+        >Not moving · {{ verdict.briefDays }} {{ verdict.briefDays === 1 ? 'day' : 'days' }}</span>
+        <span v-if="verdict" class="min-w-0 basis-full text-gray-500 dark:text-gray-400">
+          <span class="font-medium text-gray-700 dark:text-gray-300">{{ STALLED_LABEL[verdict.suggestion] }}:</span> {{ verdict.why }}
+        </span>
       </div>
 
       <!-- Context, collapsed when long -->

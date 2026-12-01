@@ -164,10 +164,8 @@ export const useTeamStore = defineStore('team', () => {
     return a.status === 'open' && !(a.snoozedUntil && a.snoozedUntil > now)
   }
 
-  /** The sidebar badge: only waiting items that block something. */
-  const openActionCount = computed(
-    () => actions.value.filter((a) => isWaiting(a) && a.blocking !== false).length,
-  )
+  /** The sidebar count: every open item, snoozed and nice-to-know included (Today does the pushing). */
+  const openActionCount = computed(() => actions.value.filter((a) => a.status === 'open').length)
 
   /**
    * Items closed in this browser session. They stay visible where they were

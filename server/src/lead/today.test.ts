@@ -183,6 +183,20 @@ describe("today's order", () => {
     expect(setOrder(view, [entry({ itemId: b.id })], at(23, 13), { keepSkipped: true, nudgeLines: lines }).nudgeLines).toBeUndefined()
   })
 
+  it("shows the lead's verdicts while their item is open, and keeps them when the order is set again", () => {
+    const open = item()
+    const done = item({ status: 'done' })
+    const snoozed = item({ snoozedUntil: at(30) })
+    const verdict = (itemId: string) => ({ itemId, briefDays: 3, suggestion: 'snooze' as const, why: 'Not this month.' })
+    const stalled = [verdict(open.id), verdict(done.id), verdict(snoozed.id), verdict(randomUUID())]
+    const today: TodayState = { date: '2026-11-23', setAt: at(23, 9), order: [], cleared: [], skipped: [], stalled }
+    const view = resolveToday(today, [open, done, snoozed], [], daily, at(23, 12))
+    expect(view.stalled).toEqual([verdict(open.id)])
+    expect(resolveToday(undefined, [], [], daily, at(23, 12)).stalled).toEqual([])
+    expect(setOrder(view, [], at(23, 13), { keepSkipped: true, stalled }).stalled).toEqual(stalled)
+    expect(setOrder(view, [], at(23, 13), { keepSkipped: true }).stalled).toBeUndefined()
+  })
+
   it("reordering a carried order makes it today's, from now", () => {
     const a = item()
     const b = item()

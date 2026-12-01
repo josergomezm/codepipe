@@ -92,7 +92,7 @@ describe('LeadNudgeService', () => {
     view = {
       date: '2026-11-23', setAt: T - HOUR, carried: false, skipped: [], cleared: [],
       open: [{ text: 'Pick the commission split', why: 'w', itemId: item }],
-      cutoffAt: T + 2 * HOUR,
+      cutoffAt: T + 2 * HOUR, stalled: [],
     }
   })
 

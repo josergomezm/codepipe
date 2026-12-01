@@ -108,9 +108,11 @@ onMounted(() => {
           @click="navigate(item.path)"
         >
           <span class="flex-1 truncate text-sm font-medium">{{ item.label }}</span>
+          <!-- A quiet count: the Today badge is the one that pushes -->
           <span
             v-if="item.badge > 0"
-            class="shrink-0 rounded-full bg-amber-100 px-1.5 text-[10px] font-medium text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"
+            class="shrink-0 rounded-full bg-gray-100 px-1.5 text-[10px] font-medium text-gray-500 dark:bg-gray-800 dark:text-gray-400"
+            :title="`${item.badge} open`"
           >{{ item.badge }}</span>
         </button>
       </div>

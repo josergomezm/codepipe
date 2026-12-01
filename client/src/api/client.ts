@@ -1085,7 +1085,20 @@ export interface TodayView {
   cutoffAt: number | null
   /** Working days in a row with #1 cleared by its cutoff; `today`: already earned today. */
   streak: { count: number; best: number; today: boolean }
+  /** The last brief's verdicts on stalled items still open (shown on their cards). */
+  stalled: StalledVerdict[]
 }
+
+/** The lead's verdict on an item that hasn't moved for several briefs. */
+export interface StalledVerdict {
+  itemId: string
+  briefDays: number
+  suggestion: 'push' | 'snooze' | 'unblock' | 'drop'
+  why: string
+}
+
+/** What each verdict asks of you, as the cards say it. */
+export const STALLED_LABEL: Record<StalledVerdict['suggestion'], string> = { push: 'Do it', snooze: 'Snooze it', unblock: 'Unblock it', drop: 'Drop it' }
 
 export function fetchToday(): Promise<TodayView> {
   return request<TodayView>('/api/lead/today')
@@ -1133,7 +1146,7 @@ export interface Brief {
   order?: TodayEntry[]
   top3?: TodayEntry[]
   /** Items quiet for several briefs, with the lead's verdict. */
-  stalled?: { itemId: string; text: string; projectName: string; briefDays: number; suggestion: 'push' | 'snooze' | 'unblock' | 'drop'; why: string }[]
+  stalled?: (StalledVerdict & { text: string; projectName: string })[]
   /** Items the lead updated in this run — its 'updated' cards, each undoable. */
   updates?: { messageId: string; itemId: string; text: string; change: string }[]
   waiting: { sessionId: string; title: string; projectName: string; question: string }[]

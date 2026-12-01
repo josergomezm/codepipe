@@ -246,7 +246,7 @@ const card = 'rounded-2xl border bg-white dark:bg-gray-900'
             </div>
           </div>
 
-          <ActionItemCard v-if="item" :item="item" :show-idea="false" />
+          <ActionItemCard v-if="item" :item="item" :show-idea="false" :show-rank="false" />
           <div v-else-if="current.sessionId" class="flex flex-col gap-2 rounded-xl bg-gray-50 p-3 dark:bg-gray-800/60">
             <p v-if="chat?.attention?.question" class="text-sm italic text-gray-700 dark:text-gray-300">“{{ chat.attention.question }}”</p>
             <button class="self-start rounded-lg bg-violet-600 px-3 py-2 text-sm font-semibold text-white hover:bg-violet-700" @click="openChat(current.sessionId)">

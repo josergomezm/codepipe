@@ -87,6 +87,10 @@ export const useLeadStore = defineStore('lead', () => {
   /** #1 — what to do now. */
   const current = computed(() => today.value?.open[0] ?? null)
   const todayTotal = computed(() => (today.value ? today.value.open.length + today.value.cleared.length : 0))
+  /** Where each item sits in today's open order (1 = #1), for its card. */
+  const todayRank = computed(() => new Map((today.value?.open ?? []).flatMap((e, i) => (e.itemId ? [[e.itemId, i + 1] as const] : []))))
+  /** The lead's verdict on each stalled item, for its card. */
+  const verdicts = computed(() => new Map((today.value?.stalled ?? []).map((v) => [v.itemId, v])))
 
   /** Bumped by every write, so a read that started before it can't put the old order back. */
   let version = 0
@@ -136,7 +140,7 @@ export const useLeadStore = defineStore('lead', () => {
 
   return {
     status, focus, unread, unreadLabel, fetchStatus, saveFocus, runBrief, saveSchedule,
-    today, current, todayTotal, fetchToday, chatsChanged, reorderToday,
+    today, current, todayTotal, todayRank, verdicts, fetchToday, chatsChanged, reorderToday,
     stageImage, saveNudges,
   }
 })

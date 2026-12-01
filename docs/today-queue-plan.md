@@ -76,7 +76,8 @@ choose.
     names it (`stalledRefusedAt`).
   - On the next try, code fills in `push` with a stock reason. A brief never
     fails, or loops, over this.
-  - The brief card shows them under "Not moving", with Snooze and Drop.
+  - The brief card shows them under "Not moving", with Snooze and Drop;
+    each item's own card shows the verdict too (see "After" below).
 - **Today's order replaces `top3`.** `post_brief` takes `order`: up to 5
   entries, each exactly one open item or one open chat.
   - It's stored as `today: { date, setAt, order, cleared, skipped }`.
@@ -308,6 +309,21 @@ choose.
   closing small items over the important one.
 - Checked in the app at 375 px with a sample order and streak put into the
   page's store.
+
+## After: Action items show the lead's view — done
+
+Today is what to do now; Action items stays the full list. They're tied by
+what each item's card shows:
+
+- **"Today #N"** on an item in today's order (it opens Today). It's left off
+  on Today itself.
+- **"Not moving · N days"** on a stalled item, with the lead's verdict and why
+  (`Snooze it: …`). `post_brief` keeps its verdicts in `today.stalled`. A lead
+  re-setting the order keeps them, and so does a reorder. `TodayView.stalled`
+  sends only those whose item is still open and not snoozed, until the next
+  brief replaces them.
+- **The sidebar count** for Action items is every open item, in grey. The
+  Today badge is the one that pushes.
 
 ## Decisions (were open questions)
 

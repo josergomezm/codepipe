@@ -262,7 +262,7 @@ describe('post_brief', () => {
     expect((await storage.getLeadState()).itemBriefs?.[item.id].days).toBe(3)
   })
 
-  it("keeps the lead's own verdict on a stalled item", async () => {
+  it("keeps the lead's own verdict on a stalled item, for its card too", async () => {
     const { item } = await world()
     await storage.updateLeadState((s) => { s.itemBriefs = { [item.id]: { days: 2, lastDay: '2000-01-01', lastAt: Date.now() } } })
     const leadSession = (await lead.ensureLeadSession())!
@@ -273,6 +273,7 @@ describe('post_brief', () => {
     expect(res.isError).toBeFalsy()
     const brief = manager.getSession(leadSession.id)!.messages.find((m) => m.metadata?.kind === 'brief')!.metadata!.brief!
     expect(brief.stalled).toEqual([expect.objectContaining({ itemId: item.id, suggestion: 'drop', why: 'The pilot was cancelled.' })])
+    expect((await lead.today()).stalled).toEqual([{ itemId: item.id, briefDays: 3, suggestion: 'drop', why: 'The pilot was cancelled.' }])
   })
 
   it('shows the lead stalled items and the order so far in the next prompt', async () => {

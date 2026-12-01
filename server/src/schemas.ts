@@ -161,6 +161,14 @@ export const TodayEntrySchema = z.object({
 
 export const StalledSuggestionSchema = z.enum(['push', 'snooze', 'unblock', 'drop'])
 
+/** The lead's verdict on a stalled item: what to do with it, and why. */
+export const StalledVerdictSchema = z.object({
+  itemId: z.string().uuid(),
+  briefDays: z.number().int().positive(),
+  suggestion: StalledSuggestionSchema,
+  why: z.string().max(300),
+})
+
 /**
  * The lead's daily brief, posted to its thread by the post_brief tool
  * (metadata.kind 'brief'). The lead writes the judgment; code fills in the
@@ -176,14 +184,7 @@ export const BriefSchema = z.object({
   /** Briefs from before the order: the top three. */
   top3: z.array(TodayEntrySchema).max(3).optional(),
   /** Items that sat through STALL_BRIEF_DAYS briefs without moving, with what to do. */
-  stalled: z.array(z.object({
-    itemId: z.string().uuid(),
-    text: z.string(),
-    projectName: z.string(),
-    briefDays: z.number().int().positive(),
-    suggestion: StalledSuggestionSchema,
-    why: z.string().max(300),
-  })).max(20).optional(),
+  stalled: z.array(StalledVerdictSchema.extend({ text: z.string(), projectName: z.string() })).max(20).optional(),
   /** Items the lead updated during this run (its 'updated' cards), each undoable. */
   updates: z.array(z.object({
     messageId: z.string().uuid(),
@@ -473,6 +474,8 @@ export const TodayStateSchema = z.object({
   cleared: z.array(TodayEntrySchema).max(20),
   /** Why you moved something down — read by the next brief. */
   skipped: z.array(z.object({ text: z.string().max(300), reason: z.string().max(500), at: z.number().int().positive() })).max(20),
+  /** The last brief's verdicts on stalled items, shown on their cards until the next brief. */
+  stalled: z.array(StalledVerdictSchema).max(20).optional(),
   /**
    * The lead's own lines for #1's nudges (written with the brief), while
    * `ref` is still #1. Capped at MAX_NUDGE_LINE on input; the stored cap is
@@ -864,6 +867,7 @@ export type FocusItem = z.infer<typeof FocusItemSchema>
 export type LeadState = z.infer<typeof LeadStateSchema>
 export type LeadStatus = z.infer<typeof LeadStatusSchema>
 export type Brief = z.infer<typeof BriefSchema>
+export type StalledVerdict = z.infer<typeof StalledVerdictSchema>
 export type BriefSchedule = z.infer<typeof BriefScheduleSchema>
 export type TodayEntry = z.infer<typeof TodayEntrySchema>
 export type TodayState = z.infer<typeof TodayStateSchema>

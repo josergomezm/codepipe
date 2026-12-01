@@ -20,6 +20,7 @@ import {
   type ItemBriefs,
   type LeadState,
   type Session,
+  type StalledVerdict,
   type TodayEntry,
   type TodayState,
 } from '../schemas.js'
@@ -156,6 +157,8 @@ export interface TodayView {
   skipped: TodayState['skipped']
   /** When today's #1 is due (null on a day off). */
   cutoffAt: number | null
+  /** The last brief's verdicts on stalled items that are still open and not snoozed. */
+  stalled: StalledVerdict[]
 }
 
 /** The stored brief schedule, or the default (daily at 9 AM). */
@@ -179,7 +182,7 @@ export function resolveToday(
   now: number,
 ): TodayView {
   const cutoffAt = cutoffFor(schedule, now)
-  if (!today) return { date: null, setAt: null, carried: false, open: [], cleared: [], skipped: [], cutoffAt }
+  if (!today) return { date: null, setAt: null, carried: false, open: [], cleared: [], skipped: [], cutoffAt, stalled: [] }
   const carried = today.date !== dayOf(now)
   const open: TodayEntry[] = []
   const cleared = carried ? [] : [...today.cleared]
@@ -188,7 +191,11 @@ export function resolveToday(
     if (status === 'open') open.push(e)
     else if (status === 'cleared' && !carried) cleared.push(e)
   }
-  return { date: today.date, setAt: today.setAt, carried, open, cleared, skipped: today.skipped, cutoffAt }
+  const stalled = (today.stalled ?? []).filter((v) => {
+    const item = items.find((i) => i.id === v.itemId)
+    return item?.status === 'open' && !(item.snoozedUntil && item.snoozedUntil > now)
+  })
+  return { date: today.date, setAt: today.setAt, carried, open, cleared, skipped: today.skipped, cutoffAt, stalled }
 }
 
 /**
@@ -201,7 +208,7 @@ export function setOrder(
   view: TodayView,
   order: TodayEntry[],
   now: number,
-  opts: { keepSkipped: boolean; nudgeLines?: TodayState['nudgeLines'] },
+  opts: { keepSkipped: boolean; nudgeLines?: TodayState['nudgeLines']; stalled?: StalledVerdict[] },
 ): TodayState {
   const date = dayOf(now)
   const sameDay = view.date === date && !view.carried
@@ -216,6 +223,7 @@ export function setOrder(
     order: next,
     cleared,
     skipped: sameDay && opts.keepSkipped ? view.skipped : [],
+    ...(opts.stalled?.length ? { stalled: opts.stalled } : {}),
     ...(lines ? { nudgeLines: lines } : {}),
   }
 }

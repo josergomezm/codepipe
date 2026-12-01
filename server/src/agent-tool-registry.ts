@@ -1127,7 +1127,7 @@ const setTodayOrder: ToolDef = {
       if (stale) return
       // The #1 being replaced may have earned today's streak day.
       s.streak = settleStreak(s, items, chats, scheduleOf(s), now)
-      s.today = nextTodayState(view, entries, now, { keepSkipped: true, nudgeLines: s.today?.nudgeLines })
+      s.today = nextTodayState(view, entries, now, { keepSkipped: true, nudgeLines: s.today?.nudgeLines, stalled: s.today?.stalled })
     })
     if (stale) return { text: `Order not changed — ${STALE_ORDER}`, isError: true }
     return { text: `Today's order is now: ${entries.map((e, i) => `${i + 1}. ${e.text}`).join(' ')}` }
@@ -1387,6 +1387,8 @@ const postBrief: ToolDef = {
       const first = order[0]
       s.today = nextTodayState(view, order, now, {
         keepSkipped: false,
+        // The verdicts, for the items' own cards (see TodayView.stalled).
+        stalled: stalled.map(({ itemId, briefDays, suggestion, why }) => ({ itemId, briefDays, suggestion, why })),
         ...(first && lines && (lines.warn || lines.urgent || lines.late) ? { nudgeLines: { ref: entryRef(first), ...lines } } : {}),
       })
     })
