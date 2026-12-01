@@ -12,7 +12,7 @@
 import type { SessionManager } from './session-manager.js'
 import type { IStorageLayer } from './storage.js'
 import type { PushService } from './push.js'
-import { snippet } from './push.js'
+import { leadBanner, snippet } from './push.js'
 import type { ChatMessage, Persona, Session } from './schemas.js'
 import { log } from './logger.js'
 
@@ -62,9 +62,8 @@ export class PersonaRouter {
     sessionId: string,
   ): void {
     if (!this.push?.isEnabled()) return
-    const title = projectName ? `${persona.name} · ${projectName}` : persona.name
     void this.push.sendToAll({
-      title,
+      ...leadBanner('lead', projectName ? `${persona.name} · ${projectName}` : persona.name),
       body: snippet(text),
       sessionId,
       // Tag per persona+session so one persona's messages collapse together

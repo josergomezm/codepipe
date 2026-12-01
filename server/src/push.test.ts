@@ -3,7 +3,7 @@ import { mkdtemp, rm, readFile } from 'fs/promises'
 import { existsSync } from 'fs'
 import path from 'path'
 import os from 'os'
-import { PushService, type PushSubscriptionJSON, type PushSender } from './push.js'
+import { PushService, leadBanner, type PushSubscriptionJSON, type PushSender } from './push.js'
 import type { Session } from './schemas.js'
 
 let tmpDir: string
@@ -183,5 +183,12 @@ describe('notifyTurnComplete', () => {
     svc.notifyTurnComplete(makeSession(), 'x'.repeat(500))
     await vi.waitFor(() => expect(calls).toHaveLength(1))
     expect(JSON.parse(calls[0]!).body.length).toBeLessThanOrEqual(140)
+  })
+})
+
+describe('the lead banner', () => {
+  it('marks the lead with a colored dot (louder per nudge stage) and the crown badge', () => {
+    expect(leadBanner('lead', 'Lead · App')).toEqual({ title: '🟣 Lead · App', badge: '/lead-badge.png' })
+    expect(leadBanner('late', 'Lead: #1 is 5m late').title).toBe('🔴 Lead: #1 is 5m late')
   })
 })

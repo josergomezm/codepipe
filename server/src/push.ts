@@ -42,6 +42,20 @@ export interface PushPayload {
   image?: string
   /** Buttons on the notification (Android shows up to 2–3); the service worker handles each `action`. */
   actions?: { action: string; title: string }[]
+  /** The small status-bar icon (Android masks it to one color). Falls back to the app icon. */
+  badge?: string
+}
+
+/**
+ * The lead's banners look like no one else's. A web app can't color a
+ * notification, so they carry a colored dot before the title (the lead's
+ * purple; for a nudge, the countdown's color, louder as #1 waits) and a
+ * crown in the status bar.
+ */
+export const LEAD_MARK = { lead: '🟣', warn: '🟡', urgent: '🟠', late: '🔴' } as const
+
+export function leadBanner(mark: keyof typeof LEAD_MARK, title: string): Pick<PushPayload, 'title' | 'badge'> {
+  return { title: `${LEAD_MARK[mark]} ${title}`, badge: '/lead-badge.png' }
 }
 
 /** Sends one notification. Returns/throws like web-push (errors carry statusCode). */

@@ -713,7 +713,7 @@ describe('runTurn and StandupService', () => {
     expect(personaMessages).toHaveLength(1)
     expect(personaMessages[0].metadata?.personaId).toBe(lead.id)
     expect(sent).toHaveLength(1)
-    expect(sent[0].title).toBe('Maya · demo')
+    expect(sent[0]).toMatchObject({ title: '🟣 Maya · demo', badge: '/lead-badge.png' })
     expect(sent[0].icon).toBe('/api/avatars/maya.png')
 
     // The memo persisted as the next standup's memory — and since it was

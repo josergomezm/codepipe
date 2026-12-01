@@ -216,6 +216,12 @@ choose.
     back once the 30 minutes are up.
   - on **Do it now**, or a tap, opens `/today`
 - Phase 5 added the stage image and the off switch.
+- **The lead's look.** Every banner from the lead (nudges, and its replies in
+  chats) starts with a colored dot and carries a crown as its status-bar
+  badge (`leadBanner` in `server/src/push.ts`, `client/public/lead-badge.png`).
+  The dot is the lead's purple on replies, and the countdown's color on nudges:
+  yellow at 3h, orange at 1h, red when late. A web app can't tint the
+  notification itself; Android picks that color.
 - **Platform limits:**
   - Web Push can't show a live ticking countdown (native apps can). The time
     left is written in when the push is sent.

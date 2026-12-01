@@ -155,7 +155,8 @@ CodePipe includes a proactive layer on top of ordinary sessions: a small AI
   personality prompt, a provider/model, and an optional profile picture. One
   persona is the **lead** — their CLI runs the team's thinking, and their
   avatar fronts the team thread. Push notifications arrive under the persona's
-  name and picture, like a message from a person.
+  name and picture, like a message from a person. The lead's banners stand
+  apart: a colored dot before the name and a crown in the status bar.
 - **Ideas** (project menu → Ideas): a per-project todo/idea list with quick
   capture. Statuses flow `inbox → in review → proposed → approved → done`.
 - **Action items** (sidebar → Workspace → Action items, at `/actions`): a

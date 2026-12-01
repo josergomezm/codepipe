@@ -16,7 +16,7 @@
  */
 import type { IStorageLayer } from '../storage.js'
 import type { ActionItem, NudgeStage, Persona, TodayEntry } from '../schemas.js'
-import type { PushPayload } from '../push.js'
+import { leadBanner, type PushPayload } from '../push.js'
 import { log } from '../logger.js'
 import { localDay } from '../dates.js'
 import { dueItems } from '../due-reminders.js'
@@ -70,7 +70,7 @@ export function buildNudge(
   const text = (line ?? entry.text).replace(/\s+/g, ' ').trim()
   const body = (text.length > 120 ? `${text.slice(0, 117)}…` : text) + (dueCount ? ` (+${dueCount} due)` : '')
   return {
-    title,
+    ...leadBanner(stage, title),
     body,
     tag: 'lead-nudge',
     url: '/today',

@@ -52,7 +52,8 @@ self.addEventListener('push', (event) => {
         renotify: true,
         // Persona avatar when the message comes from a team member.
         icon: data.icon || '/icon.svg',
-        badge: '/icon.svg',
+        // The status-bar icon: the lead's crown on their banners (server/src/push.ts).
+        badge: typeof data.badge === 'string' && data.badge.startsWith('/') && !data.badge.startsWith('//') ? data.badge : '/icon.svg',
         // A large picture when expanded, and buttons (Android).
         ...(data.image ? { image: data.image } : {}),
         ...(Array.isArray(data.actions) ? { actions: data.actions.slice(0, 2) } : {}),
