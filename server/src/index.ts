@@ -19,6 +19,7 @@ import { createChangesRoutes, createChangeCountsRoutes } from './routes/changes.
 import { createFilesRoutes } from './routes/files.js'
 import { refreshAttention } from './lead/workspace-digest.js'
 import { LeadService } from './lead/lead-service.js'
+import { LeadNudgeService } from './lead/nudges.js'
 import { createLeadRoutes } from './routes/lead.js'
 import { createUsageRoutes } from './routes/usage.js'
 import { UsageService } from './usage.js'
@@ -90,6 +91,13 @@ const agentTools = new AgentToolService({
 })
 // Daily push for action items due today or overdue.
 const dueReminders = new DueReminderService(storage, pushService, { dataDir: './data' })
+// Phone banners that get louder as today's #1 waits.
+const leadNudges = new LeadNudgeService({
+  storage,
+  push: pushService,
+  today: (now) => leadService.today(now),
+  leadPersona: () => leadService.leadPersona(),
+})
 
 // ---------------------------------------------------------------------------
 // Register CLI adapters
@@ -133,7 +141,7 @@ app.use('/api/projects', createProjectRoutes(storage, devServerManager, serviceM
 app.use('/api/projects/:id/services', createServiceRoutes(storage, serviceManager))
 app.use('/api/projects/:id/changes', createChangesRoutes(storage))
 app.use('/api/projects/:id/files', createFilesRoutes(storage))
-app.use('/api/lead', createLeadRoutes(leadService))
+app.use('/api/lead', createLeadRoutes(leadService, leadNudges))
 app.use('/api/change-counts', createChangeCountsRoutes(storage))
 app.use('/api/usage', createUsageRoutes(new UsageService()))
 app.use('/api/browse', createBrowseRoutes())
@@ -204,6 +212,7 @@ if (isMainModule) {
   standupService.start()
   leadService.start()
   dueReminders.start()
+  leadNudges.start()
   startHealthMonitor(healthCounts)
   log.info('server', `Started (pid ${process.pid}, node ${process.version}${SUPERVISED ? ', supervised' : ''})`)
 
@@ -219,6 +228,7 @@ if (isMainModule) {
       standupService.stop()
       leadService.stop()
       dueReminders.stop()
+      leadNudges.stop()
       await devServerManager.shutdownAll()
       await serviceManager.shutdownAll()
       terminalManager.killAll()

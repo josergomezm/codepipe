@@ -3,7 +3,8 @@
  * Intentionally minimal: no offline caching (the app needs the live backend
  * anyway). Its job is to make CodePipe installable and to show push
  * notifications when the agent finishes a turn while the app is backgrounded
- * or the user is viewing a different conversation.
+ * or the user is viewing a different conversation, and the lead's nudges
+ * about today's #1 (server/src/lead/nudges.ts).
  */
 
 let activeSessionId = null
@@ -42,6 +43,8 @@ self.addEventListener('push', (event) => {
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       const focused = windows.some((c) => c.focused)
       if (focused && sessionId && sessionId === activeSessionId) return
+      // The lead's nudges: the app shows its own bubble while you're in it.
+      if (focused && data.tag === 'lead-nudge') return
 
       await self.registration.showNotification(title, {
         body,
@@ -50,6 +53,9 @@ self.addEventListener('push', (event) => {
         // Persona avatar when the message comes from a team member.
         icon: data.icon || '/icon.svg',
         badge: '/icon.svg',
+        // A large picture when expanded, and buttons (Android).
+        ...(data.image ? { image: data.image } : {}),
+        ...(Array.isArray(data.actions) ? { actions: data.actions.slice(0, 2) } : {}),
         data: { sessionId, url },
       })
     })(),
@@ -58,6 +64,11 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
+  // A nudge's "In 30 min": hold the nudges, open nothing.
+  if (event.action === 'later') {
+    event.waitUntil(fetch('/api/lead/nudges/later', { method: 'POST' }).catch(() => {}))
+    return
+  }
   const data = event.notification.data || {}
   const sessionId = data.sessionId
   const page = data.url && data.url.startsWith('/') && !data.url.startsWith('//') ? data.url : null

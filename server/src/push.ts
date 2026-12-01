@@ -38,6 +38,10 @@ export interface PushPayload {
   tag: string
   /** Notification icon URL (e.g. a persona avatar). Falls back to the app icon. */
   icon?: string
+  /** A large picture shown when the notification is expanded (Android). */
+  image?: string
+  /** Buttons on the notification (Android shows up to 2–3); the service worker handles each `action`. */
+  actions?: { action: string; title: string }[]
 }
 
 /** Sends one notification. Returns/throws like web-push (errors carry statusCode). */

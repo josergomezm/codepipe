@@ -1,6 +1,6 @@
 # Today queue, lead nudges & stage images — plan
 
-Status: **phases 1–3 done**; phases 4–6 planned.
+Status: **phases 1–4 done**; phases 5–6 planned.
 Updated: 2026-12-01.
 Mockups: the "Lead & Action Items layouts" design canvas (rounds 2 and 3).
 
@@ -171,42 +171,46 @@ choose.
   (40m left, orange; sheet and Chat tab) and 375 px on a chat page (late, red;
   clear of the composer; "Later" quiets it). No message was sent.
 
-## Phase 4 — Nudge stages and phone banners
+## Phase 4 — Nudge stages and phone banners — done
 
-- **Settings** in `lead-state.json` → `nudges`:
-  - push on or off
-  - `stages[]` (up to 6), each `{ id, name, trigger, image? }`
-  - default triggers: with the brief · 5h before the cutoff · 1h before ·
-    missed (the next morning)
-  - default names are generic ("Calm", "Uneasy", "Panicking", "Melted")
-- **One morning notification, not three.** Today the morning can bring the
-  brief push, the due-reminder push and now stage 1.
-  - Stage 1 *is* the brief notification.
-  - While nudges are on, due reminders fold into it ("+2 due today") instead
-    of sending their own push.
-- **Ticker:** a 5-minute tick, modelled on `due-reminders.ts`.
-  - It works out which stage #1 is in and sends **one push per stage**.
-  - Sent stages are persisted as `date + itemId + stageId`, so a restart
-    never repeats one. Clearing #1 resets the stages for #2.
-  - No push before the day starts or on days off.
-- **Push payload.** Each push has:
+- **Stages are the countdown's tones:** calm, warn (3h left), urgent (1h),
+  late. `stageAt` in `server/src/lead/nudges.ts` mirrors the client's
+  `useCountdown`, and each points at the other. Calm *is* the brief: its own
+  notification is stage 1, so the morning brings the brief's push and, if
+  anything is due, the due reminder. Due reminders are left as they are; each
+  banner adds "(+N due)" for other items due today.
+- **`LeadNudgeService`** ticks every 5 minutes (like `due-reminders.ts`) and
+  sends **one push per stage per #1**. The key `date:#1:stage` is persisted in
+  `lead-state.json` (`nudgeSent`), so a restart never repeats one, and a new
+  #1 gets its own banners.
+  - The key is recorded before sending, so a failed send isn't retried every
+    tick.
+  - Nothing goes out without push or a lead, on a day off, before today's
+    brief, or for an order carried over from an earlier day.
+- **The banner** has:
+  - a title with the time ("Lead: 2h left on #1", "… 40m left — #1 is still
+    waiting", "… #1 is 1h 30m late")
+  - the lead's avatar as its icon
   - `tag: 'lead-nudge'`, so it replaces the last banner
-  - `image`: an absolute URL on the app's own origin, so the phone can fetch it
-    over the tailnet
-  - `actions`: two at most
-- **Text.** The brief writes the stage lines for #1 in the lead's voice during
-  its existing AI call. When #1 changes during the day, a template fills in
-  (item text + time left). No extra AI calls. Copy that mentions the streak
-  waits until phase 6.
-- **Not on the screen you're using.** `sendToAll` also reaches the desktop.
-  `sw.js` drops a `lead-nudge` push when any CodePipe window is focused,
-  because the in-app bubble already shows it. Choosing which devices get
-  nudges is for later.
-- **`sw.js` changes:**
-  - Pass `image` and `actions` through.
-  - In `notificationclick`, read `event.action`. *Do it now* opens `/today`.
-    *Later* POSTs to push the next stage back 30 minutes (same origin, so no
-    auth to add). *It's blocked* opens `/today` with the blocked prompt.
+  - `url: /today`
+  - two buttons: **Do it now** and **In 30 min**
+- **The lead's own voice.** `post_brief` takes `nudge_lines` (`warn`,
+  `urgent`, `late`): one line each about #1, more insistent each time, with no
+  time in it, at most 110 characters each. They're kept in `today.nudgeLines`
+  with #1's ref and used as the banner's text while that ref is still #1.
+  Otherwise the item's text is used. A reorder keeps them, and so does the
+  lead re-setting the order while #1 stays the same. No extra AI calls.
+- **`sw.js`:**
+  - passes `image` and `actions` through
+  - drops a `lead-nudge` push while any CodePipe window is focused (the
+    in-app bubble already shows it)
+  - on **In 30 min**, POSTs `/api/lead/nudges/later`. That holds nudges for 30
+    minutes (`nudgesHeldUntil`) and clears `nudgeSent`, so the same stage comes
+    back once the 30 minutes are up.
+  - on **Do it now**, or a tap, opens `/today`
+- **Left for phase 5:** the stage image (`image` is already passed through),
+  and a switch to turn nudges off. Until then the browser's notification
+  setting is the switch.
 - **Platform limits:**
   - Web Push can't show a live ticking countdown (native apps can). The time
     left is written in when the push is sent.

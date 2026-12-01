@@ -5,7 +5,8 @@ import { useNow } from '@/composables/useNow'
  * Where today's #1 stands against its cutoff: the time left (or how late),
  * how full the ring is, and a tone — calm → warn (under 3h) → urgent (under
  * 1h) → late. The tone is also the nudge stage: the lead speaks up again
- * when it changes.
+ * when it changes. The server's phone nudges use the same thresholds
+ * (server/src/lead/nudges.ts, stageAt) — change both together.
  */
 export type CountdownTone = 'calm' | 'warn' | 'urgent' | 'late'
 

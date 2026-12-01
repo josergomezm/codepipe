@@ -281,7 +281,7 @@ describe('lead routes', () => {
   function app() {
     const a = express()
     a.use(express.json())
-    a.use('/api/lead', createLeadRoutes(lead))
+    a.use('/api/lead', createLeadRoutes(lead, { later: async () => Date.now() }))
     a.use('/api/projects', createProjectRoutes(
       storage,
       { getStatus: () => null, listRunning: () => [], stop: async () => {} } as unknown as DevServerManager,

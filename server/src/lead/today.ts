@@ -156,19 +156,29 @@ export function resolveToday(
 /**
  * Today's state once a new order is set (by a brief, or by the lead when you
  * ask). The same day keeps what's already cleared; skip reasons are kept
- * only when asked (a brief has just read them).
+ * only when asked (a brief has just read them), and nudge lines only while
+ * their #1 is still #1.
  */
-export function setOrder(view: TodayView, order: TodayEntry[], now: number, opts: { keepSkipped: boolean }): TodayState {
+export function setOrder(
+  view: TodayView,
+  order: TodayEntry[],
+  now: number,
+  opts: { keepSkipped: boolean; nudgeLines?: TodayState['nudgeLines'] },
+): TodayState {
   const date = dayOf(now)
   const sameDay = view.date === date && !view.carried
   const cleared = sameDay ? view.cleared.slice(-20) : []
   const done = new Set(cleared.map(entryRef))
+  const next = order.filter((e) => !done.has(entryRef(e)))
+  // The lead's nudge lines stay with the #1 they were written for.
+  const lines = opts.nudgeLines && next[0] && opts.nudgeLines.ref === entryRef(next[0]) ? opts.nudgeLines : undefined
   return {
     date,
     setAt: now,
-    order: order.filter((e) => !done.has(entryRef(e))),
+    order: next,
     cleared,
     skipped: sameDay && opts.keepSkipped ? view.skipped : [],
+    ...(lines ? { nudgeLines: lines } : {}),
   }
 }
 
@@ -201,6 +211,7 @@ export function reorder(
   if (moved && !entry) return 'The moved entry is not in today\'s order.'
   if (entry && moved!.reason) skipped.push({ text: entry.text, reason: moved!.reason, at: now })
   return {
+    ...today,
     date: dayOf(now),
     // A carried order becomes today's: replies from its own day don't clear it.
     setAt: view.carried ? now : today.setAt,

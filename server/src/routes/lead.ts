@@ -1,10 +1,11 @@
 import { Router } from 'express'
 import { LeadMessageError, TodayOrderError, type LeadService } from '../lead/lead-service.js'
+import type { LeadNudgeService } from '../lead/nudges.js'
 import { LeadMessageRequestSchema, PutBriefScheduleRequestSchema, PutFocusRequestSchema, PutTodayOrderRequestSchema } from '../schemas.js'
 import { log } from '../logger.js'
 
 /** The lead assistant: /api/lead */
-export function createLeadRoutes(lead: LeadService): Router {
+export function createLeadRoutes(lead: LeadService, nudges: Pick<LeadNudgeService, 'later'>): Router {
   const router = Router()
 
   // GET /api/lead — who leads, their thread, your Focus list, the memo
@@ -100,6 +101,16 @@ export function createLeadRoutes(lead: LeadService): Router {
       }
       log.error('api', 'Failed to message the lead', err)
       res.status(500).json({ error: 'Failed to message the lead' })
+    }
+  })
+
+  // POST /api/lead/nudges/later — a banner's "In 30 min": hold the nudges ({ until })
+  router.post('/nudges/later', async (_req, res) => {
+    try {
+      res.json({ until: await nudges.later() })
+    } catch (err) {
+      log.error('api', 'Failed to hold the nudges', err)
+      res.status(500).json({ error: 'Failed to hold the nudges' })
     }
   })
 

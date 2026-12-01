@@ -442,6 +442,8 @@ export const BriefScheduleSchema = z.object({
 
 export const DEFAULT_BRIEF_SCHEDULE = { enabled: true, hour: 9, weekdaysOnly: false } as const
 export const DEFAULT_CUTOFF_HOUR = 18
+/** A nudge line fits a phone banner. */
+export const MAX_NUDGE_LINE = 110
 
 const LocalDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 
@@ -456,6 +458,17 @@ export const TodayStateSchema = z.object({
   cleared: z.array(TodayEntrySchema).max(20),
   /** Why you moved something down — read by the next brief. */
   skipped: z.array(z.object({ text: z.string().max(300), reason: z.string().max(500), at: z.number().int().positive() })).max(20),
+  /**
+   * The lead's own lines for #1's nudges (written with the brief), while
+   * `ref` is still #1. Capped at MAX_NUDGE_LINE on input; the stored cap is
+   * looser so lowering that one never breaks a saved state.
+   */
+  nudgeLines: z.object({
+    ref: z.string(),
+    warn: z.string().max(500).optional(),
+    urgent: z.string().max(500).optional(),
+    late: z.string().max(500).optional(),
+  }).optional(),
 })
 
 /** How long an open item has sat through briefs without moving. */
@@ -492,6 +505,10 @@ export const LeadStateSchema = z.object({
   today: TodayStateSchema.optional(),
   /** When post_brief last refused a brief for leaving out a stalled item (it refuses once per run). */
   stalledRefusedAt: z.number().int().positive().optional(),
+  /** The last nudge sent: `date:#1:stage` — each goes out once. */
+  nudgeSent: z.string().max(200).optional(),
+  /** A banner's "In 30 min": no nudges until then. */
+  nudgesHeldUntil: z.number().int().positive().optional(),
 })
 
 export const PutFocusRequestSchema = z.object({ focus: FocusListSchema })

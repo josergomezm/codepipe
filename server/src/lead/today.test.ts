@@ -144,6 +144,17 @@ describe("today's order", () => {
     expect(reorder({ ...today, setAt: at(23, 11) }, view, [b.id, a.id], at(23, 12))).toBe(STALE_ORDER)
   })
 
+  it("keeps the lead's nudge lines through a reorder, and only for their #1 when the order is set again", () => {
+    const a = item()
+    const b = item()
+    const lines = { ref: a.id, warn: 'Tick tock.' }
+    const today: TodayState = { date: '2026-11-23', setAt: at(23, 9), order: [entry({ itemId: a.id }), entry({ itemId: b.id })], cleared: [], skipped: [], nudgeLines: lines }
+    const view = resolveToday(today, [a, b], [], daily, at(23, 12))
+    expect((reorder(today, view, [b.id, a.id], at(23, 12)) as TodayState).nudgeLines).toEqual(lines)
+    expect(setOrder(view, [entry({ itemId: a.id })], at(23, 13), { keepSkipped: true, nudgeLines: lines }).nudgeLines).toEqual(lines)
+    expect(setOrder(view, [entry({ itemId: b.id })], at(23, 13), { keepSkipped: true, nudgeLines: lines }).nudgeLines).toBeUndefined()
+  })
+
   it("reordering a carried order makes it today's, from now", () => {
     const a = item()
     const b = item()

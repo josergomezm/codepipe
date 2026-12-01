@@ -219,6 +219,32 @@ describe('post_brief', () => {
     expect((await lead.today()).cleared.map((e) => e.itemId)).toEqual([item.id])
   })
 
+  it("keeps the lead's nudge lines for #1", async () => {
+    const { item } = await world()
+    const leadSession = (await lead.ensureLeadSession())!
+    await tools.call(leadSession, 'post_brief', {
+      headline: 'x', focus_check: { verdict: 'on_plan', note: 'ok' },
+      order: [{ text: 'Split', why: 'w', item: item.id.slice(0, 8) }],
+      nudge_lines: { warn: 'Tick tock.', late: 'I am a puddle.' },
+    })
+    expect((await storage.getLeadState()).today?.nudgeLines).toEqual({ ref: item.id, warn: 'Tick tock.', late: 'I am a puddle.' })
+  })
+
+  it('stores no nudge lines without lines or without a #1', async () => {
+    const { item } = await world()
+    const leadSession = (await lead.ensureLeadSession())!
+    const base = { headline: 'x', focus_check: { verdict: 'on_plan', note: 'ok' } }
+    await tools.call(leadSession, 'post_brief', { ...base, order: [{ text: 'Split', why: 'w', item: item.id.slice(0, 8) }], nudge_lines: {} })
+    expect((await storage.getLeadState()).today?.nudgeLines).toBeUndefined()
+    // A second run the same day, with no order: no #1 to write for.
+    await storage.updateLeadState((s) => { s.today = undefined })
+    leadSession.messages.push({ id: randomUUID(), role: 'user', content: 'again', timestamp: Date.now() + 1, status: 'complete' })
+    const second = await tools.call(leadSession, 'post_brief', { ...base, order: [], nudge_lines: { warn: 'Tick tock.' } })
+    expect(second.isError).toBeFalsy()
+    expect((await storage.getLeadState()).today).toMatchObject({ order: [] })
+    expect((await storage.getLeadState()).today?.nudgeLines).toBeUndefined()
+  })
+
   it('refuses once when a stalled item has no verdict, then fills one in', async () => {
     const { item } = await world()
     // Quiet for two brief days already: today is its third.
@@ -347,7 +373,7 @@ describe('lead routes (brief)', () => {
   const app = () => {
     const a = express()
     a.use(express.json())
-    a.use('/api/lead', createLeadRoutes(lead))
+    a.use('/api/lead', createLeadRoutes(lead, { later: async () => Date.now() }))
     return a
   }
 

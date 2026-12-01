@@ -34,6 +34,7 @@ import {
   MAX_CHANGE_CHARS,
   MAX_PROGRESS_CHARS,
   MAX_PROGRESS_ENTRIES,
+  MAX_NUDGE_LINE,
   MAX_TODAY_ENTRIES,
   StalledSuggestionSchema,
   type ActionFieldValues,
@@ -51,7 +52,7 @@ import {
 } from './schemas.js'
 import { clip, clipEnd, digestChat, extractTurns, isUserChat, type Turn } from './lead/chat-digest.js'
 import { activityRows, loadUserChats } from './lead/workspace-digest.js'
-import { STALE_ORDER, countBriefDay, duplicateRefs, quietDays, resolveToday, scheduleOf, setOrder as nextTodayState, stalledItems } from './lead/today.js'
+import { STALE_ORDER, countBriefDay, duplicateRefs, entryRef, quietDays, resolveToday, scheduleOf, setOrder as nextTodayState, stalledItems } from './lead/today.js'
 import { findDuplicateAction, recordActionItem, teamQueueFull } from './action-items.js'
 import {
   MAX_OPEN_ACTIONS,
@@ -1122,7 +1123,7 @@ const setTodayOrder: ToolDef = {
     let stale = false
     await storage.updateLeadState((s) => {
       stale = (s.today?.setAt ?? null) !== view.setAt
-      if (!stale) s.today = nextTodayState(view, entries, now, { keepSkipped: true })
+      if (!stale) s.today = nextTodayState(view, entries, now, { keepSkipped: true, nudgeLines: s.today?.nudgeLines })
     })
     if (stale) return { text: `Order not changed — ${STALE_ORDER}`, isError: true }
     return { text: `Today's order is now: ${entries.map((e, i) => `${i + 1}. ${e.text}`).join(' ')}` }
@@ -1147,6 +1148,11 @@ const PostBriefArgs = z.object({
     })).max(3).optional(),
   }),
   done: z.array(z.object({ text: z.string().trim().min(1).max(300), project: z.string().optional() })).max(10).optional(),
+  nudge_lines: z.object({
+    warn: z.string().trim().min(1).max(MAX_NUDGE_LINE).optional(),
+    urgent: z.string().trim().min(1).max(MAX_NUDGE_LINE).optional(),
+    late: z.string().trim().min(1).max(MAX_NUDGE_LINE).optional(),
+  }).optional(),
   clean_up: z.array(z.object({
     item: z.string().trim().min(1),
     suggestion: z.enum(['close', 'snooze']),
@@ -1227,6 +1233,15 @@ const postBrief: ToolDef = {
         type: 'array',
         description: 'What finished since the last brief (closed chats, shipped commits).',
         items: { type: 'object', properties: { text: { type: 'string' }, project: { type: 'string' } }, required: ['text'] },
+      },
+      nudge_lines: {
+        type: 'object',
+        description: "What you'd tell the user about #1 as its cutoff nears, if it's still waiting: one line each, more insistent each time, in your own voice. The time left is added for you — don't state it.",
+        properties: {
+          warn: { type: 'string', maxLength: MAX_NUDGE_LINE, description: '3 hours left.' },
+          urgent: { type: 'string', maxLength: MAX_NUDGE_LINE, description: '1 hour left.' },
+          late: { type: 'string', maxLength: MAX_NUDGE_LINE, description: 'Past the cutoff.' },
+        },
       },
       clean_up: {
         type: 'array',
@@ -1359,7 +1374,13 @@ const postBrief: ToolDef = {
     const view = resolveToday(state.today, items, chats, scheduleOf(state), now)
     await storage.updateLeadState((s) => {
       s.itemBriefs = countBriefDay(s.itemBriefs, items, promptAt, now)
-      s.today = nextTodayState(view, order, now, { keepSkipped: false })
+      // Lines for #1's nudges, in the lead's voice: used while it stays #1.
+      const lines = a.nudge_lines
+      const first = order[0]
+      s.today = nextTodayState(view, order, now, {
+        keepSkipped: false,
+        ...(first && lines && (lines.warn || lines.urgent || lines.late) ? { nudgeLines: { ref: entryRef(first), ...lines } } : {}),
+      })
     })
     return { text: 'Brief posted. Now save_memo, then reply in 1–3 plain sentences.' }
   },
