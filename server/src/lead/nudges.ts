@@ -20,7 +20,8 @@ import type { PushPayload } from '../push.js'
 import { log } from '../logger.js'
 import { localDay } from '../dates.js'
 import { dueItems } from '../due-reminders.js'
-import { entryRef, type TodayView } from './today.js'
+import { entryRef, scheduleOf, type TodayView } from './today.js'
+import { currentStreak } from './streak.js'
 
 const HOUR = 3_600_000
 /** How often to check whether a stage is due. */
@@ -40,23 +41,32 @@ function duration(ms: number): string {
   return h ? (m ? `${h}h ${m}m` : `${h}h`) : `${m}m`
 }
 
-/** The banner for #1 at a stage: who, how long, what — plus what else is due. */
+export interface NudgeExtras {
+  /** Other items due today. */
+  dueCount: number
+  /** The lead's own line for this stage (from the brief), else the item itself. */
+  line?: string
+  /** Your image for this stage (a file in data/nudge-images): the large picture. */
+  image?: string
+  /** A streak today's #1 keeps alive (not yet earned today). */
+  streak?: number
+}
+
+/** The banner for #1 at a stage: who, how long, what — what's at stake, and what else is due. */
 export function buildNudge(
   stage: Exclude<NudgeStage, 'calm'>,
   lead: Pick<Persona, 'name' | 'avatar'>,
   entry: TodayEntry,
   cutoffAt: number,
   now: number,
-  dueCount: number,
-  /** The lead's own line for this stage (from the brief), else the item itself. */
-  line?: string,
-  /** Your image for this stage (a file in data/nudge-images): the large picture. */
-  image?: string,
+  { dueCount, line, image, streak }: NudgeExtras,
 ): PushPayload {
   const title =
-    stage === 'late' ? `${lead.name}: #1 is ${duration(now - cutoffAt)} late`
-    : stage === 'urgent' ? `${lead.name}: ${duration(cutoffAt - now)} left — #1 is still waiting`
-    : `${lead.name}: ${duration(cutoffAt - now)} left on #1`
+    stage === 'late'
+      ? `${lead.name}: #1 is ${duration(now - cutoffAt)} late${streak ? ` — your ${streak}-day streak is gone` : ''}`
+      : stage === 'urgent'
+        ? `${lead.name}: ${duration(cutoffAt - now)} left${streak ? ` on your ${streak}-day streak` : ' — #1 is still waiting'}`
+        : `${lead.name}: ${duration(cutoffAt - now)} left on #1${streak ? ` · ${streak}-day streak` : ''}`
   const text = (line ?? entry.text).replace(/\s+/g, ' ').trim()
   const body = (text.length > 120 ? `${text.slice(0, 117)}…` : text) + (dueCount ? ` (+${dueCount} due)` : '')
   return {
@@ -76,7 +86,7 @@ export function buildNudge(
 export interface NudgeDeps {
   storage: IStorageLayer
   push: { isEnabled(): boolean; sendToAll(payload: PushPayload): Promise<void> }
-  /** Today's order as it stands (LeadService.today). */
+  /** Today's order as it stands (LeadService.today — reading it also settles the streak). */
   today(now: number): Promise<TodayView>
   leadPersona(): Promise<Persona | null>
   now?: () => number
@@ -91,8 +101,8 @@ export class LeadNudgeService {
     this.now = deps.now ?? Date.now
   }
 
+  /** Ticks even without push: reading today's order settles the streak. */
   start(): void {
-    if (!this.deps.push.isEnabled()) return
     this.timer = setInterval(() => void this.check(), TICK_MS)
     this.timer.unref?.()
   }
@@ -114,13 +124,14 @@ export class LeadNudgeService {
 
   /** Send #1's current stage if it hasn't gone out. Returns the stage sent, if any. */
   async check(): Promise<NudgeStage | null> {
-    if (this.checking || !this.deps.push.isEnabled()) return null
+    if (this.checking) return null
     this.checking = true
     try {
       const now = this.now()
+      const view = await this.deps.today(now)
+      if (!this.deps.push.isEnabled()) return null
       const state = await this.deps.storage.getLeadState()
       if (state.nudgesOff || (state.nudgesHeldUntil && state.nudgesHeldUntil > now)) return null
-      const view = await this.deps.today(now)
       const current = view.open[0]
       // Only today's own order, on a working day.
       if (!current || !view.cutoffAt || view.date !== localDay(new Date(now))) return null
@@ -135,7 +146,13 @@ export class LeadNudgeService {
       await this.deps.storage.updateLeadState((s) => { s.nudgeSent = key })
       const lines = state.today?.nudgeLines
       const line = lines && lines.ref === entryRef(current) ? lines[stage] : undefined
-      await this.deps.push.sendToAll(buildNudge(stage, lead, current, view.cutoffAt, now, due.length, line, state.nudgeImages?.[stage]))
+      const streak = currentStreak(state.streak, view.date, scheduleOf(state).weekdaysOnly)
+      await this.deps.push.sendToAll(buildNudge(stage, lead, current, view.cutoffAt, now, {
+        dueCount: due.length,
+        line,
+        image: state.nudgeImages?.[stage],
+        streak: streak.today ? 0 : streak.count,
+      }))
       log.info('lead', `Sent the ${stage} nudge for today's #1`)
       return stage
     } catch (err) {

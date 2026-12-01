@@ -1,6 +1,6 @@
 # Today queue, lead nudges & stage images — plan
 
-Status: **phases 1–5 done**; phase 6 planned.
+Status: **done** (phases 1–6), on the `today-queue` branch.
 Updated: 2026-12-01.
 Mockups: the "Lead & Action Items layouts" design canvas (rounds 2 and 3).
 
@@ -265,20 +265,49 @@ choose.
   was uploaded to your real settings; the upload path is covered by server
   tests.
 
-## Phase 6 — Light game layer
+## Phase 6 — Light game layer — done
 
-- **Streak:** working days in a row (days off follow `weekdaysOnly`) on which #1 was cleared
-  before the cutoff. "It's blocked" never breaks it.
-  - Stored in `lead-state.json` as `streak: { count, best, lastDay }`.
-  - Turn on the streak lines in the nudge text.
-- **The rest:** the progress bar, the stage image as the lead's mood, and a
-  small celebration when #1 is cleared.
+- **Streak** (`server/src/lead/streak.ts`): working days in a row on which
+  today's #1 was cleared by its cutoff. Days off follow `weekdaysOnly`, so a
+  weekend never breaks it. A missed working day resets it, including one with
+  no brief. The best is kept.
+  - **#1** is the first entry of the order as last set that's still in play
+    (not dismissed, snoozed or gone). Skipping it ("It's blocked", "Not
+    today") or "Do first" moves it, and clearing the new #1 still counts. So
+    a blocked #1 never costs the day.
+  - **When it was cleared** is exact:
+    - an item: `resolvedAt`, which storage stamps on → done and clears on
+      reopen, so a later edit doesn't move it
+    - a chat: your first reply after the order was set
+    - a deleted chat: when it's found gone
+  - **When it's recorded:** every read of today's order settles it, writing
+    only when it changes. That's `GET /api/lead/today`, which refetches on
+    every item, chat or lead change, plus the 5-minute nudge tick, which runs
+    whether or not push is on. Every write that replaces the order (a
+    reorder, a re-run brief, `set_today_order`) settles it first.
+  - **Storage:** `lead-state.json` → `streak: { count, best, lastDay }`.
+    `GET /api/lead/today` returns `streak: { count, best, today }`. Chats are
+    loaded only when a chat is on the order.
+- **Nudge text:**
+  - "2h left on #1 · 4-day streak"
+  - "47m left on your 4-day streak"
+  - "#1 is 10m late — your 4-day streak is gone"
+  
+  Never for a day already earned.
+- **Today:** a streak line above the progress bar ("5-day streak · today's
+  done", or "Clear #1 by 6:00 PM to keep it"). A short celebration shows when
+  something is cleared while you watch, and a bigger one when it earns the
+  streak day. It's `motion-safe`, `role="status"`, and gone after 2.6 s.
 - **Not doing:** points, XP, badges, levels or leaderboards. They reward
   closing small items over the important one.
+- Checked in the app at 375 px with a sample order and streak put into the
+  page's store.
 
-## Open questions
+## Decisions (were open questions)
 
-- Should a waiting chat count as cleared when you reply, or only when the chat
-  ends without a question?
-- When #1 is skipped, does the streak follow the new #1, or is that day lost?
-- Where do these settings live: the lead's page, or a Today settings sheet?
+- **A waiting chat counts as cleared when you reply in it** (after the order
+  was set) or delete it. Waiting for it to end without a question would leave
+  the day hostage to the agent.
+- **When #1 is skipped, the streak follows the new #1.**
+- **Settings live in the lead's toolbar** (on Today and the lead's page): the
+  brief time, the #1 cutoff, Focus, and Nudges.

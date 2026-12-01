@@ -481,7 +481,12 @@ export class StorageLayer implements IStorageLayer {
       if (index === -1) {
         throw new Error(`Action item ${actionId} not found`)
       }
-      items[index] = { ...items[index], ...data, updatedAt: Date.now() }
+      const now = Date.now()
+      const next: ActionItem = { ...items[index], ...data, updatedAt: now }
+      // When it was resolved, kept apart from later edits (today's streak reads it).
+      if (data.status === 'done' && items[index].status !== 'done') next.resolvedAt = now
+      else if (data.status && data.status !== 'done') delete next.resolvedAt
+      items[index] = next
       await this.atomicWrite(this.actionItemsFile, items)
       return items[index]
     })

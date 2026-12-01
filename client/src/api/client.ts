@@ -350,6 +350,8 @@ export interface ActionItem {
   personaId?: string
   /** Progress the lead saw, oldest first. */
   progress?: { id: string; at: number; text: string; sessionId?: string }[]
+  /** When it was marked done (kept apart from later edits). */
+  resolvedAt?: number
   createdAt: number
   updatedAt: number
 }
@@ -1081,6 +1083,8 @@ export interface TodayView {
   skipped: { text: string; reason: string; at: number }[]
   /** When today's #1 is due (null on a day off). */
   cutoffAt: number | null
+  /** Working days in a row with #1 cleared by its cutoff; `today`: already earned today. */
+  streak: { count: number; best: number; today: boolean }
 }
 
 export function fetchToday(): Promise<TodayView> {

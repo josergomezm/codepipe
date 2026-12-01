@@ -20,6 +20,11 @@ import { buildWorkspaceDigest, loadUserChats, type DigestSources, type Workspace
 import { buildBriefPrompt } from './brief-prompt.js'
 import { reorder, resolveToday, scheduleOf, type TodayView } from './today.js'
 import { removeImage } from '../image-upload.js'
+import { currentStreak, settleStreak, type StreakView } from './streak.js'
+import { localDay } from '../dates.js'
+
+/** Today's order plus the streak (GET /api/lead/today). */
+export type TodayResponse = TodayView & { streak: StreakView }
 
 /** A reorder that doesn't match today's open entries (a 400, not a 500). */
 export class TodayOrderError extends Error {}
@@ -148,22 +153,45 @@ export class LeadService {
   // Today's order
   // -----------------------------------------------------------------------
 
-  /** Today's order as it stands: open entries in order, what's cleared, and when #1 is due. */
-  async today(now = Date.now()): Promise<TodayView> {
-    const [state, items, chats] = await Promise.all([this.storage.getLeadState(), this.storage.listActionItems(), this.userChats()])
-    return resolveToday(state.today, items, chats, scheduleOf(state), now)
+  /**
+   * Today's order as it stands: open entries in order, what's cleared, when
+   * #1 is due — and the streak. Reading it settles the streak (written only
+   * when it changes), so clearing #1 anywhere shows at the next refetch.
+   */
+  async today(now = Date.now()): Promise<TodayResponse> {
+    const { state, items, chats } = await this.todayInputs()
+    const schedule = scheduleOf(state)
+    let streak = state.streak
+    const settled = settleStreak(state, items, chats, schedule, now)
+    if (settled !== streak) {
+      streak = (await this.storage.updateLeadState((s) => { s.streak = settleStreak(s, items, chats, scheduleOf(s), now) })).streak
+    }
+    return {
+      ...resolveToday(state.today, items, chats, schedule, now),
+      streak: currentStreak(streak, localDay(new Date(now)), schedule.weekdaysOnly),
+    }
+  }
+
+  /** What today's order reads. Chats are loaded only when a chat is on the order. */
+  private async todayInputs() {
+    const [state, items] = await Promise.all([this.storage.getLeadState(), this.storage.listActionItems()])
+    const chats = state.today?.order.some((e) => e.sessionId) ? await this.userChats() : []
+    return { state, items, chats }
   }
 
   /** You reordered today's open entries; `moved`/`reason`: what you moved down, and why. */
-  async reorderToday(ids: string[], moved?: { id: string; reason: string }): Promise<TodayView> {
+  async reorderToday(ids: string[], moved?: { id: string; reason: string }): Promise<TodayResponse> {
     const now = Date.now()
-    const view = await this.today(now)
+    const { state, items, chats } = await this.todayInputs()
+    const view = resolveToday(state.today, items, chats, scheduleOf(state), now)
     let error: string | null = 'There is no order for today yet.'
     await this.storage.updateLeadState((s) => {
       if (!s.today) return
       const next = reorder(s.today, view, ids, now, moved)
       if (typeof next === 'string') { error = next; return }
       error = null
+      // The #1 being replaced may have earned today's streak day.
+      s.streak = settleStreak(s, items, chats, scheduleOf(s), now)
       s.today = next
     })
     if (error) throw new TodayOrderError(error)

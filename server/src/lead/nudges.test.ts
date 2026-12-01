@@ -41,7 +41,7 @@ describe('buildNudge', () => {
   const entry = { text: 'Pick the commission split', why: 'w', itemId: randomUUID() }
 
   it('says how long, what, and what else is due — one replacing banner with two buttons', () => {
-    const warn = buildNudge('warn', lead, entry, T + 2 * HOUR + 15 * MIN, T, 2)
+    const warn = buildNudge('warn', lead, entry, T + 2 * HOUR + 15 * MIN, T, { dueCount: 2 })
     expect(warn).toMatchObject({
       title: 'Lead: 2h 15m left on #1',
       body: 'Pick the commission split (+2 due)',
@@ -50,9 +50,15 @@ describe('buildNudge', () => {
       icon: '/api/avatars/lead.png',
       actions: [{ action: 'now', title: 'Do it now' }, { action: 'later', title: 'In 30 min' }],
     })
-    expect(buildNudge('urgent', lead, entry, T + 40 * MIN, T, 0).title).toBe('Lead: 40m left — #1 is still waiting')
-    expect(buildNudge('late', { name: 'Lead' }, entry, T - 90 * MIN, T, 0)).toMatchObject({ title: 'Lead: #1 is 1h 30m late', body: 'Pick the commission split' })
-    expect(buildNudge('late', { name: 'Lead' }, entry, T - MIN, T, 0).icon).toBeUndefined()
+    expect(buildNudge('urgent', lead, entry, T + 40 * MIN, T, { dueCount: 0 }).title).toBe('Lead: 40m left — #1 is still waiting')
+    expect(buildNudge('late', { name: 'Lead' }, entry, T - 90 * MIN, T, { dueCount: 0 })).toMatchObject({ title: 'Lead: #1 is 1h 30m late', body: 'Pick the commission split' })
+    expect(buildNudge('late', { name: 'Lead' }, entry, T - MIN, T, { dueCount: 0 }).icon).toBeUndefined()
+  })
+
+  it('says what streak is at stake', () => {
+    expect(buildNudge('warn', lead, entry, T + 2 * HOUR, T, { dueCount: 0, streak: 4 }).title).toBe('Lead: 2h left on #1 · 4-day streak')
+    expect(buildNudge('urgent', lead, entry, T + 47 * MIN, T, { dueCount: 0, streak: 4 }).title).toBe('Lead: 47m left on your 4-day streak')
+    expect(buildNudge('late', lead, entry, T - 10 * MIN, T, { dueCount: 0, streak: 4 }).title).toBe('Lead: #1 is 10m late — your 4-day streak is gone')
   })
 })
 
@@ -111,6 +117,26 @@ describe('LeadNudgeService', () => {
     expect(await service().check()).toBeNull()
   })
 
+  it("reads today's order on every tick, push or not (reading it settles the streak)", async () => {
+    let reads = 0
+    enabled = false
+    const nudges = new LeadNudgeService({
+      storage, push: { isEnabled: () => enabled, sendToAll: async () => {} },
+      today: async () => { reads++; return view }, leadPersona: async () => persona, now: () => now,
+    })
+    expect(await nudges.check()).toBeNull()
+    expect(reads).toBe(1)
+  })
+
+  it('puts a live streak in the banner, not one already earned today', async () => {
+    await storage.updateLeadState((s) => { s.streak = { count: 3, best: 3, lastDay: '2026-11-22' } })
+    await service().check()
+    expect(sent[0].title).toBe('Lead: 2h left on #1 · 3-day streak')
+    await storage.updateLeadState((s) => { s.streak = { count: 4, best: 4, lastDay: '2026-11-23' }; s.nudgeSent = undefined })
+    await service().check()
+    expect(sent[1].title).toBe('Lead: 2h left on #1')
+  })
+
   it('stays quiet when calm, on a day off, for a carried or empty order, without push or a lead', async () => {
     const quiet = async () => expect(await service().check()).toBeNull()
     view = { ...view, cutoffAt: T + 5 * HOUR }
@@ -149,7 +175,7 @@ describe('LeadNudgeService', () => {
       push: { isEnabled: () => true, sendToAll: async () => { calls++; throw new Error('push service down') } },
       today: async () => view,
       leadPersona: async () => persona,
-      now: () => now,
+        now: () => now,
     })
     expect(await failing.check()).toBeNull()
     expect(await failing.check()).toBeNull()

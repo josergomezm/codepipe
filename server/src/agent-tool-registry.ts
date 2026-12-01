@@ -52,6 +52,7 @@ import {
 } from './schemas.js'
 import { clip, clipEnd, digestChat, extractTurns, isUserChat, type Turn } from './lead/chat-digest.js'
 import { activityRows, loadUserChats } from './lead/workspace-digest.js'
+import { settleStreak } from './lead/streak.js'
 import { STALE_ORDER, countBriefDay, duplicateRefs, entryRef, quietDays, resolveToday, scheduleOf, setOrder as nextTodayState, stalledItems } from './lead/today.js'
 import { findDuplicateAction, recordActionItem, teamQueueFull } from './action-items.js'
 import {
@@ -1123,7 +1124,10 @@ const setTodayOrder: ToolDef = {
     let stale = false
     await storage.updateLeadState((s) => {
       stale = (s.today?.setAt ?? null) !== view.setAt
-      if (!stale) s.today = nextTodayState(view, entries, now, { keepSkipped: true, nudgeLines: s.today?.nudgeLines })
+      if (stale) return
+      // The #1 being replaced may have earned today's streak day.
+      s.streak = settleStreak(s, items, chats, scheduleOf(s), now)
+      s.today = nextTodayState(view, entries, now, { keepSkipped: true, nudgeLines: s.today?.nudgeLines })
     })
     if (stale) return { text: `Order not changed — ${STALE_ORDER}`, isError: true }
     return { text: `Today's order is now: ${entries.map((e, i) => `${i + 1}. ${e.text}`).join(' ')}` }
@@ -1376,6 +1380,8 @@ const postBrief: ToolDef = {
     const view = resolveToday(state.today, items, chats, scheduleOf(state), now)
     await storage.updateLeadState((s) => {
       s.itemBriefs = countBriefDay(s.itemBriefs, items, run, now)
+      // A re-run replaces today's #1: count it first if it was cleared in time.
+      s.streak = settleStreak(s, items, chats, scheduleOf(s), now)
       // Lines for #1's nudges, in the lead's voice: used while it stays #1.
       const lines = a.nudge_lines
       const first = order[0]

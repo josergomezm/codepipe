@@ -428,6 +428,56 @@ describe('lead routes (brief)', () => {
     expect((await request(app()).put('/api/lead/today/order').send({ order: ['not-a-uuid'] })).status).toBe(400)
   })
 
+  it('GET /today reports the streak and settles it: #1 cleared before the cutoff earns the day, once', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 10, 23, 10))
+    try {
+      const { chat, item } = await world()
+      expect((await request(app()).get('/api/lead/today')).body.streak).toEqual({ count: 0, best: 0, today: false })
+      const thread = (await lead.ensureLeadSession())!
+      await tools.call(thread, 'post_brief', {
+        headline: 'x', focus_check: { verdict: 'on_plan', note: 'ok' },
+        order: [{ text: 'Split', why: 'w', item: item.id.slice(0, 8) }, { text: 'Deploy', why: 'w', chat: chat.id.slice(0, 8) }],
+      })
+      expect((await request(app()).get('/api/lead/today')).body.streak.today).toBe(false)
+      vi.setSystemTime(new Date(2026, 10, 23, 11))
+      await storage.updateActionItem(item.id, { status: 'done' })
+      // A later edit doesn't move when it was resolved.
+      vi.setSystemTime(new Date(2026, 10, 23, 19))
+      await storage.updateActionItem(item.id, { notes: 'after the fact' })
+      const update = vi.spyOn(storage, 'updateLeadState')
+      expect((await request(app()).get('/api/lead/today')).body.streak).toEqual({ count: 1, best: 1, today: true })
+      expect((await request(app()).get('/api/lead/today')).body.streak).toEqual({ count: 1, best: 1, today: true })
+      expect(update).toHaveBeenCalledTimes(1) // written once, when it changed
+      update.mockRestore()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a dismissed #1 hands #1 to the next entry, and a reorder or re-run keeps an earned day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 10, 23, 10))
+    try {
+      const { partners, item } = await world()
+      const second = await storage.addActionItem({ projectId: partners.id, text: 'Write the FAQ' })
+      const thread = (await lead.ensureLeadSession())!
+      await tools.call(thread, 'post_brief', {
+        headline: 'x', focus_check: { verdict: 'on_plan', note: 'ok' },
+        order: [{ text: 'Split', why: 'w', item: item.id.slice(0, 8) }, { text: 'FAQ', why: 'w', item: second.id.slice(0, 8) }],
+      })
+      await storage.updateActionItem(item.id, { status: 'dismissed' })
+      await storage.updateActionItem(second.id, { status: 'done' })
+      // set_today_order replaces the order: the day it earned stays.
+      const extra = await storage.addActionItem({ projectId: partners.id, text: 'Call the partner' })
+      expect((await tools.call(thread, 'set_today_order', { order: [{ item: extra.id.slice(0, 8) }] })).isError).toBeFalsy()
+      expect((await storage.getLeadState()).streak).toEqual({ count: 1, best: 1, lastDay: '2026-11-23' })
+      expect((await lead.today()).streak).toEqual({ count: 1, best: 1, today: true })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('POST /message sends to the lead\'s thread without opening it; 400 when empty, 409 with no team', async () => {
     expect((await request(app()).post('/api/lead/message').send({ text: '  ' })).status).toBe(400)
     expect((await request(app()).post('/api/lead/message').send({ text: 'Hi' })).status).toBe(409)

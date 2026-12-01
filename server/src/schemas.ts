@@ -447,6 +447,13 @@ export const MAX_NUDGE_LINE = 110
 
 const LocalDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 
+export const StreakSchema = z.object({
+  count: z.number().int().nonnegative(),
+  best: z.number().int().nonnegative(),
+  /** The last day it was earned. */
+  lastDay: LocalDaySchema,
+})
+
 /** Your image per nudge stage: file names under data/nudge-images. */
 const NudgeImagesSchema = z.object({
   calm: z.string().optional(),
@@ -519,6 +526,8 @@ export const LeadStateSchema = z.object({
   nudgesHeldUntil: z.number().int().positive().optional(),
   /** No phone nudges at all (the in-app bubble stays). */
   nudgesOff: z.boolean().optional(),
+  /** Working days in a row you cleared #1 before its cutoff (see lead/streak.ts). */
+  streak: StreakSchema.optional(),
   /** Your image per stage: a file name under data/nudge-images. */
   nudgeImages: NudgeImagesSchema.optional(),
 })
@@ -532,6 +541,7 @@ export const NudgeStageSchema = z.enum(['calm', 'warn', 'urgent', 'late'])
 
 export const PutNudgesRequestSchema = z.object({ off: z.boolean() })
 export type NudgeStage = z.infer<typeof NudgeStageSchema>
+export type Streak = z.infer<typeof StreakSchema>
 
 /** A message to the lead's thread from outside it (the lead button's sheet). */
 export const LeadMessageRequestSchema = z.object({ text: z.string().trim().min(1).max(20_000) })
@@ -667,6 +677,8 @@ export const ActionItemSchema = z.object({
   personaId: z.string().uuid().optional(),
   /** Progress the lead saw, oldest first (at most MAX_PROGRESS_ENTRIES). */
   progress: z.array(ActionProgressSchema).max(MAX_PROGRESS_ENTRIES).optional(),
+  /** When it was marked done (kept apart from later edits; cleared on reopen). */
+  resolvedAt: z.number().int().positive().optional(),
   createdAt: z.number().int().positive(),
   updatedAt: z.number().int().positive(),
 })
