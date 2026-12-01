@@ -18,7 +18,7 @@ import { isStandupDue } from '../standup.js'
 import { log } from '../logger.js'
 import { buildWorkspaceDigest, loadUserChats, type DigestSources, type WorkspaceDigest } from './workspace-digest.js'
 import { buildBriefPrompt } from './brief-prompt.js'
-import { reorder, resolveToday, scheduleOf, type TodayView } from './today.js'
+import { STALE_ORDER, markChatDone, reorder, resolveToday, scheduleOf, type TodayView } from './today.js'
 import { removeImage } from '../image-upload.js'
 import { currentStreak, settleStreak, type StreakView } from './streak.js'
 import { localDay } from '../dates.js'
@@ -195,6 +195,26 @@ export class LeadService {
       s.today = next
     })
     if (error) throw new TodayOrderError(error)
+    return this.today(now)
+  }
+
+  /** You marked a chat on today's order done (an item is resolved on its own card instead). */
+  async clearChat(sessionId: string): Promise<TodayResponse> {
+    const now = Date.now()
+    const { state, items, chats } = await this.todayInputs()
+    const view = resolveToday(state.today, items, chats, scheduleOf(state), now)
+    let error: string | null = 'There is no order for today yet.'
+    await this.storage.updateLeadState((s) => {
+      if (!s.today) return
+      // The view was read before this write: refuse if the order was replaced meanwhile.
+      if (s.today.setAt !== view.setAt) { error = STALE_ORDER; return }
+      const next = markChatDone(s.today, view, sessionId, now)
+      if (typeof next === 'string') { error = next; return }
+      error = null
+      s.today = next
+    })
+    if (error) throw new TodayOrderError(error)
+    // Reading it settles the streak, if that was #1.
     return this.today(now)
   }
 

@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest'
 import { randomUUID } from 'crypto'
 
 import type { ChatMessage, Session, TodayEntry, TodayState } from '../schemas.js'
-import { STALE_ORDER, countBriefDay, cutoffFor, duplicateRefs, entryStatus, quietDays, reorder, resolveToday, setOrder, stalledItems } from './today.js'
+import { STALE_ORDER, countBriefDay, cutoffFor, duplicateRefs, entryStatus, markChatDone, quietDays, reorder, resolveToday, setOrder, stalledItems } from './today.js'
 
 // Local times: Monday 2026-11-23 .. Thursday 2026-11-26, and Sunday 2026-11-22.
 const at = (day: number, h = 10) => new Date(2026, 10, day, h).getTime()
@@ -106,19 +106,38 @@ describe("today's order", () => {
     const snoozed = item({ snoozedUntil: at(30) })
     const open = item()
     const items = [done, dismissed, snoozed, open]
-    const since = at(23, 9)
     const replied = chat([msg('user', at(23, 11))])
-    const quiet = chat([msg('user', at(22)), msg('assistant', at(23, 11))])
-    const status = (e: TodayEntry, chats: Session[] = []) => entryStatus(e, items, chats, since, at(23, 12))
+    const marked = chat([msg('assistant', at(23, 11))])
+    const chatsDone = { [marked.id]: at(23, 11) }
+    const status = (e: TodayEntry, chats: Session[] = []) => entryStatus(e, items, chats, chatsDone, at(23, 12))
     expect(status(entry({ itemId: done.id }))).toBe('cleared')
     expect(status(entry({ itemId: dismissed.id }))).toBe('gone')
     expect(status(entry({ itemId: snoozed.id }))).toBe('gone')
     expect(status(entry({ itemId: open.id }))).toBe('open')
     expect(status(entry({ itemId: randomUUID() }))).toBe('gone')
-    // A deleted chat is finished work; one you replied in since the order is cleared.
+    // A deleted chat is finished work; one you marked done is cleared. A reply alone may be "not yet".
     expect(status(entry({ sessionId: randomUUID() }))).toBe('cleared')
-    expect(status(entry({ sessionId: replied.id }), [replied])).toBe('cleared')
-    expect(status(entry({ sessionId: quiet.id }), [quiet])).toBe('open')
+    expect(status(entry({ sessionId: marked.id }), [marked])).toBe('cleared')
+    expect(status(entry({ sessionId: replied.id }), [replied])).toBe('open')
+  })
+
+  it('marks a chat on the order done, and only one still open there', () => {
+    const a = chat([msg('user', at(23, 8))])
+    const b = chat([msg('user', at(23, 8))])
+    const today: TodayState = { date: '2026-11-23', setAt: at(23, 9), order: [entry({ sessionId: a.id }), entry({ sessionId: b.id })], cleared: [], skipped: [] }
+    const view = resolveToday(today, [], [a, b], daily, at(23, 12))
+    const next = markChatDone(today, view, a.id, at(23, 12)) as TodayState
+    expect(next.chatsDone).toEqual({ [a.id]: at(23, 12) })
+    const after = resolveToday(next, [], [a, b], daily, at(23, 13))
+    expect(after.open.map((e) => e.sessionId)).toEqual([b.id])
+    expect(after.cleared.map((e) => e.sessionId)).toEqual([a.id])
+    // Already done, or not on the order: refused.
+    expect(typeof markChatDone(next, after, a.id, at(23, 13))).toBe('string')
+    expect(typeof markChatDone(today, view, randomUUID(), at(23, 12))).toBe('string')
+    // A same-day re-run keeps it cleared and out of the new order.
+    const rerun = setOrder(after, [entry({ sessionId: a.id }), entry({ sessionId: b.id })], at(23, 14), { keepSkipped: false })
+    expect(rerun.order.map((e) => e.sessionId)).toEqual([b.id])
+    expect(rerun.cleared.map((e) => e.sessionId)).toEqual([a.id])
   })
 
   it('carries an earlier day over as what was left open', () => {

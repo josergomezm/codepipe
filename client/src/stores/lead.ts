@@ -115,8 +115,8 @@ export const useLeadStore = defineStore('lead', () => {
   }
 
   /**
-   * A chat changed. Only worth a refetch when a chat is on today's order (a
-   * reply there clears it), and chats change in bursts while a reply
+   * A chat changed. Only worth a refetch when a chat is on today's order
+   * (deleting it clears it), and chats change in bursts while a reply
    * streams — so once things settle.
    */
   let chatTimer: ReturnType<typeof setTimeout> | undefined
@@ -138,9 +138,21 @@ export const useLeadStore = defineStore('lead', () => {
     }
   }
 
+  /** Mark a chat on today's order done; null, or why it couldn't be. */
+  async function clearTodayChat(sessionId: string): Promise<string | null> {
+    version++
+    try {
+      today.value = await api.markTodayChatDone(sessionId)
+      return null
+    } catch (e) {
+      await fetchToday()
+      return e instanceof Error ? e.message : 'Could not mark it done'
+    }
+  }
+
   return {
     status, focus, unread, unreadLabel, fetchStatus, saveFocus, runBrief, saveSchedule,
-    today, current, todayTotal, todayRank, verdicts, fetchToday, chatsChanged, reorderToday,
+    today, current, todayTotal, todayRank, verdicts, fetchToday, chatsChanged, reorderToday, clearTodayChat,
     stageImage, saveNudges,
   }
 })

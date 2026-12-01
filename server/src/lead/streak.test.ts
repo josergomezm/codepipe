@@ -43,12 +43,14 @@ describe('settling the day', () => {
     date: '2026-11-23', setAt: at(23, 9), order: [{ text: 'Split', why: 'w', itemId }], cleared: [], skipped: [], ...over,
   })
 
-  it('takes #1 as cleared when the item was resolved, or when you first replied in its chat', () => {
+  it('takes #1 as cleared when the item was resolved, or when you marked its chat done', () => {
     expect(headClearedAt(today(), [{ id: itemId, status: 'open', updatedAt: at(23, 11) }], [], at(23, 12))).toBeNull()
     expect(headClearedAt(today(), [{ id: itemId, status: 'done', updatedAt: at(23, 11) }], [], at(23, 12))).toBe(at(23, 11))
     const chat = { id: randomUUID(), messages: [msg('user', at(23, 8)), msg('assistant', at(23, 10)), msg('user', at(23, 13))] } as Session
     const chatDay = today({ order: [{ text: 'Deploy', why: 'w', sessionId: chat.id }] })
-    expect(headClearedAt(chatDay, [], [chat], at(23, 14))).toBe(at(23, 13))
+    // Replying isn't finishing.
+    expect(headClearedAt(chatDay, [], [chat], at(23, 14))).toBeNull()
+    expect(headClearedAt({ ...chatDay, chatsDone: { [chat.id]: at(23, 13) } }, [], [chat], at(23, 14))).toBe(at(23, 13))
     // A deleted chat: done, as of when it's found gone.
     expect(headClearedAt(chatDay, [], [], at(23, 14))).toBe(at(23, 14))
     expect(headClearedAt(today({ order: [] }), [], [], at(23, 14))).toBeNull()

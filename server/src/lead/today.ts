@@ -25,7 +25,6 @@ import {
   type TodayState,
 } from '../schemas.js'
 import { localDay } from '../dates.js'
-import { isYours } from './chat-digest.js'
 
 type ItemFacts = Pick<ActionItem, 'id' | 'status' | 'blocking' | 'snoozedUntil' | 'createdAt' | 'updatedAt' | 'progress'>
 
@@ -118,15 +117,16 @@ export function stalledItems<T extends ItemFacts>(items: T[], record: Record<str
 export const entryRef = (e: TodayEntry): string => e.itemId ?? e.sessionId ?? ''
 
 /**
- * Where an entry stands: an item resolved, or a chat you deleted or replied
- * in since the order was set, is cleared; a dismissed, snoozed or missing
- * item is gone (out of the order, not a win).
+ * Where an entry stands: an item resolved, or a chat you marked done
+ * (`chatsDone`) or deleted, is cleared; a dismissed, snoozed or missing item
+ * is gone (out of the order, not a win). Replying in a chat doesn't clear
+ * it: the reply may well be "not yet".
  */
 export function entryStatus(
   e: TodayEntry,
   items: Pick<ActionItem, 'id' | 'status' | 'snoozedUntil'>[],
   chats: Session[],
-  since: number,
+  chatsDone: TodayState['chatsDone'],
   now: number,
 ): 'open' | 'cleared' | 'gone' {
   if (e.itemId) {
@@ -139,7 +139,7 @@ export function entryStatus(
     const chat = chats.find((s) => s.id === e.sessionId)
     // You delete a chat once its work is done.
     if (!chat) return 'cleared'
-    return chat.messages.some((m) => isYours(m) && m.timestamp > since) ? 'cleared' : 'open'
+    return chatsDone?.[e.sessionId] ? 'cleared' : 'open'
   }
   return 'gone'
 }
@@ -187,7 +187,7 @@ export function resolveToday(
   const open: TodayEntry[] = []
   const cleared = carried ? [] : [...today.cleared]
   for (const e of today.order) {
-    const status = entryStatus(e, items, chats, today.setAt, now)
+    const status = entryStatus(e, items, chats, today.chatsDone, now)
     if (status === 'open') open.push(e)
     else if (status === 'cleared' && !carried) cleared.push(e)
   }
@@ -228,7 +228,17 @@ export function setOrder(
   }
 }
 
-export const STALE_ORDER = "Today's order changed meanwhile: reload it and try again."
+/**
+ * You marked a chat on the order done (the Done button on Today). Returns the
+ * new state, or why not: only a chat still open on the order. An item clears
+ * by being resolved, on its own card.
+ */
+export function markChatDone(today: TodayState, view: TodayView, sessionId: string, now: number): TodayState | string {
+  if (!view.open.some((e) => e.sessionId === sessionId)) return "That chat isn't open on today's order."
+  return { ...today, chatsDone: { ...today.chatsDone, [sessionId]: now } }
+}
+
+export const STALE_ORDER ="Today's order changed meanwhile: reload it and try again."
 
 /** Refs that appear more than once in an order (each thing goes in once). */
 export function duplicateRefs(order: TodayEntry[]): string[] {
@@ -259,7 +269,6 @@ export function reorder(
   return {
     ...today,
     date: dayOf(now),
-    // A carried order becomes today's: replies from its own day don't clear it.
     setAt: view.carried ? now : today.setAt,
     order: ids.map((id) => open.get(id)!),
     cleared: view.cleared,

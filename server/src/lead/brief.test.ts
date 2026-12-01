@@ -429,6 +429,29 @@ describe('lead routes (brief)', () => {
     expect((await request(app()).put('/api/lead/today/order').send({ order: ['not-a-uuid'] })).status).toBe(400)
   })
 
+  it('POST /today/done clears a chat on the order; a reply alone does not', async () => {
+    const { chat, item } = await world()
+    expect((await request(app()).post('/api/lead/today/done').send({ sessionId: chat.id })).status).toBe(400) // no order yet
+
+    const thread = (await lead.ensureLeadSession())!
+    await tools.call(thread, 'post_brief', {
+      headline: 'x', focus_check: { verdict: 'on_plan', note: 'ok' },
+      order: [{ text: 'Deploy', why: 'w', chat: chat.id.slice(0, 8) }, { text: 'Split', why: 'w', item: item.id.slice(0, 8) }],
+    })
+    // "Not yet" in the chat leaves it open.
+    await storage.appendMessage(chat.id, msg('user', 'Not yet — tomorrow.', Date.now() + 1))
+    expect((await request(app()).get('/api/lead/today')).body.open.map((e: { text: string }) => e.text)).toEqual(['Deploy', 'Split'])
+
+    const res = await request(app()).post('/api/lead/today/done').send({ sessionId: chat.id })
+    expect(res.status).toBe(200)
+    expect(res.body.open.map((e: { text: string }) => e.text)).toEqual(['Split'])
+    expect(res.body.cleared.map((e: { text: string }) => e.text)).toEqual(['Deploy'])
+
+    expect((await request(app()).post('/api/lead/today/done').send({ sessionId: chat.id })).status).toBe(400) // already done
+    expect((await request(app()).post('/api/lead/today/done').send({ sessionId: item.id })).status).toBe(400) // not a chat on the order
+    expect((await request(app()).post('/api/lead/today/done').send({ sessionId: 'not-a-uuid' })).status).toBe(400)
+  })
+
   it('GET /today reports the streak and settles it: #1 cleared before the cutoff earns the day, once', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2026, 10, 23, 10))

@@ -85,8 +85,9 @@ choose.
     whichever a brief has.
 - **Where each entry stands is read live**, so clearing something anywhere
   clears it here:
-  - **Cleared:** an item resolved; a chat you replied in after the order was
-    set; a chat you deleted (deleting means done).
+  - **Cleared:** an item resolved; a chat you marked done (the Done button
+    on #1, stored as `today.chatsDone`); a chat you deleted (deleting means
+    done).
   - **Gone, not a win:** an item dismissed, snoozed or missing.
   - Re-running the brief the same day keeps what's already cleared.
   - On a later day with no new brief, the old order shows as `carried`: only
@@ -327,9 +328,13 @@ what each item's card shows:
 
 ## Decisions (were open questions)
 
-- **A waiting chat counts as cleared when you reply in it** (after the order
-  was set) or delete it. Waiting for it to end without a question would leave
-  the day hostage to the agent.
+- **A waiting chat counts as cleared when you mark it done** (Done on #1) or
+  delete it. Waiting for it to end without a question would leave the day
+  hostage to the agent. It used to clear on any reply, but a reply may be
+  "not yet", and that earned the streak for nothing.
+- **#1 has a Done button.** An item is resolved (with an undo); a decision
+  says to answer it on its card instead, since a tick would leave the team
+  without an answer.
 - **When #1 is skipped, the streak follows the new #1.**
 - **Settings live in the lead's toolbar** (on Today and the lead's page): the
   brief time, the #1 cutoff, Focus, and Nudges.

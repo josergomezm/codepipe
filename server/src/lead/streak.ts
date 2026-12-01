@@ -9,7 +9,6 @@
  */
 import type { ActionItem, BriefSchedule, LeadState, Session, Streak, TodayState } from '../schemas.js'
 import { localDay } from '../dates.js'
-import { isYours } from './chat-digest.js'
 import { cutoffFor, entryStatus } from './today.js'
 
 /** The working day before `day` (YYYY-MM-DD), skipping weekends when the brief does. */
@@ -49,20 +48,19 @@ type ItemFacts = Pick<ActionItem, 'id' | 'status' | 'snoozedUntil' | 'resolvedAt
 /**
  * When today's #1 was cleared, or null if it isn't (yet). #1 is the first
  * entry still in play; "cleared" follows `entryStatus` (today.ts): an item
- * when it was resolved, a chat at your first message after the order was
- * set, a deleted chat when it's found gone (`now`).
+ * when it was resolved, a chat when you marked it done, a deleted chat when
+ * it's found gone (`now`).
  */
 export function headClearedAt(today: TodayState | undefined, items: ItemFacts[], chats: Session[], now: number): number | null {
   if (!today) return null
-  const head = today.order.find((e) => entryStatus(e, items, chats, today.setAt, now) !== 'gone')
-  if (!head || entryStatus(head, items, chats, today.setAt, now) !== 'cleared') return null
+  const head = today.order.find((e) => entryStatus(e, items, chats, today.chatsDone, now) !== 'gone')
+  if (!head || entryStatus(head, items, chats, today.chatsDone, now) !== 'cleared') return null
   if (head.itemId) {
     const item = items.find((i) => i.id === head.itemId)!
     // Items resolved before resolvedAt existed: their last update.
     return item.resolvedAt ?? item.updatedAt
   }
-  const chat = chats.find((s) => s.id === head.sessionId)
-  return chat ? chat.messages.find((m) => isYours(m) && m.timestamp > today.setAt)!.timestamp : now
+  return today.chatsDone?.[head.sessionId!] ?? now
 }
 
 /**

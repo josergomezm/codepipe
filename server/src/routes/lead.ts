@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { LeadMessageError, TodayOrderError, type LeadService } from '../lead/lead-service.js'
 import type { LeadNudgeService } from '../lead/nudges.js'
-import { LeadMessageRequestSchema, NudgeStageSchema, PutBriefScheduleRequestSchema, PutFocusRequestSchema, PutNudgesRequestSchema, PutTodayOrderRequestSchema } from '../schemas.js'
+import { LeadMessageRequestSchema, NudgeStageSchema, PutBriefScheduleRequestSchema, PutFocusRequestSchema, PutNudgesRequestSchema, PostTodayDoneRequestSchema, PutTodayOrderRequestSchema } from '../schemas.js'
 import { imageUpload, imageUploadErrors, removeImage } from '../image-upload.js'
 import { log } from '../logger.js'
 
@@ -86,6 +86,25 @@ export function createLeadRoutes(lead: LeadService, nudges: Pick<LeadNudgeServic
       }
       log.error('api', "Failed to reorder today's order", err)
       res.status(500).json({ error: "Failed to reorder today's order" })
+    }
+  })
+
+  // POST /api/lead/today/done — a chat on today's order is done ({ sessionId }); answers today's order
+  router.post('/today/done', async (req, res) => {
+    const parsed = PostTodayDoneRequestSchema.safeParse(req.body)
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.format() })
+      return
+    }
+    try {
+      res.json(await lead.clearChat(parsed.data.sessionId))
+    } catch (err) {
+      if (err instanceof TodayOrderError) {
+        res.status(400).json({ error: err.message })
+        return
+      }
+      log.error('api', 'Failed to mark the chat done', err)
+      res.status(500).json({ error: 'Failed to mark the chat done' })
     }
   })
 

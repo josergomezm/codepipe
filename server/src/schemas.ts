@@ -467,9 +467,14 @@ const NudgeImagesSchema = z.object({
 export const TodayStateSchema = z.object({
   /** The local day the order is for. */
   date: LocalDaySchema,
-  /** When the order was set — a chat you replied in after this counts as cleared. */
+  /** When the order was set. */
   setAt: z.number().int().positive(),
   order: z.array(TodayEntrySchema).max(MAX_TODAY_ENTRIES),
+  /**
+   * Chats on the order you marked done [sessionId]: when. A chat clears only
+   * this way (or by being deleted) — a reply alone may be "not yet".
+   */
+  chatsDone: z.record(z.string().uuid(), z.number().int().positive()).optional(),
   /** Entries cleared earlier today, kept when a re-run replaces the order. */
   cleared: z.array(TodayEntrySchema).max(20),
   /** Why you moved something down — read by the next brief. */
@@ -559,6 +564,9 @@ export const PutTodayOrderRequestSchema = z.object({
   moved: z.string().uuid().optional(),
   reason: z.string().trim().max(500).optional(),
 })
+
+/** POST /api/lead/today/done — a chat on today's order is done. */
+export const PostTodayDoneRequestSchema = z.object({ sessionId: z.string().uuid() })
 
 /** GET /api/lead */
 export const LeadStatusSchema = z.object({

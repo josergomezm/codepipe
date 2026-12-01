@@ -1113,6 +1113,15 @@ export function reorderToday(order: string[], moved?: string, reason?: string): 
   })
 }
 
+/** A chat on today's order is done (an item is resolved on its own card instead). */
+export function markTodayChatDone(sessionId: string): Promise<TodayView> {
+  return request<TodayView>('/api/lead/today/done', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessionId }),
+  })
+}
+
 /** Say something to the lead without opening its thread; the reply lands there. */
 export function messageLead(text: string): Promise<{ sessionId: string }> {
   return request<{ sessionId: string }>('/api/lead/message', {

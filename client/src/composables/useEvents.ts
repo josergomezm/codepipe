@@ -28,7 +28,7 @@ function refetch(collection: string) {
   switch (collection) {
     case 'sessions':
       void sessions.fetchSessions()
-      // A reply in a chat on today's order clears it.
+      // Deleting a chat on today's order clears it.
       useLeadStore().chatsChanged()
       break
     case 'projects':

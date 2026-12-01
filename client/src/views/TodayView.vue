@@ -135,6 +135,29 @@ async function skip(why: string) {
   reason.value = ''
 }
 
+/** A decision closes by answering it, on its card — a plain Done would leave the team no answer. */
+const isDecision = computed(() => item.value?.kind === 'decision')
+
+/** #1 is done: an item is resolved (with an undo, in case of a mis-tap); a chat is marked done on the order. */
+async function markDone() {
+  const entry = current.value
+  if (!entry || busy.value) return
+  busy.value = true
+  note.value = null
+  if (entry.itemId) {
+    const id = entry.itemId
+    if (await team.setActionStatus(id, 'done')) {
+      ui.offerUndo('Marked done', () => team.setActionStatus(id, 'open'))
+      await lead.fetchToday()
+    } else {
+      note.value = 'Could not mark it done'
+    }
+  } else if (entry.sessionId) {
+    note.value = await lead.clearTodayChat(entry.sessionId)
+  }
+  busy.value = false
+}
+
 function doFirst(entry: TodayEntry) {
   const open = today.value?.open ?? []
   return reorder([entry, ...open.filter((e) => e !== entry)])
@@ -257,11 +280,21 @@ const card = 'rounded-2xl border bg-white dark:bg-gray-900'
             Open in Action items
           </router-link>
 
-          <!-- Skip, with why -->
-          <div v-if="queue.length" class="flex flex-col gap-2 border-t border-gray-100 pt-3 dark:border-gray-800">
-            <button v-if="!skipping" class="self-start text-xs text-gray-500 hover:text-gray-800 hover:underline dark:text-gray-400 dark:hover:text-gray-200" @click="skipping = true">
-              Skip for now…
-            </button>
+          <!-- Done, or skip (with why) -->
+          <div class="flex flex-col gap-2 border-t border-gray-100 pt-3 dark:border-gray-800">
+            <div v-if="!skipping" class="flex items-center gap-3">
+              <p v-if="isDecision" class="text-xs text-gray-500 dark:text-gray-400">Answer it above to clear #1.</p>
+              <button v-else type="button" :disabled="busy"
+                class="flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-2 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-60 dark:bg-green-500 dark:text-gray-950 dark:hover:bg-green-400"
+                @click="markDone">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4" aria-hidden="true"><path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z" clip-rule="evenodd" /></svg>
+                Done
+              </button>
+              <div class="flex-1" />
+              <button v-if="queue.length" type="button" class="text-xs text-gray-500 hover:text-gray-800 hover:underline dark:text-gray-400 dark:hover:text-gray-200" @click="skipping = true">
+                Skip for now…
+              </button>
+            </div>
             <form v-else class="flex flex-col gap-2" @submit.prevent="skip(reason)">
               <label for="skip-reason" class="text-xs font-medium text-gray-700 dark:text-gray-300">Why later? {{ persona?.name ?? 'Your lead' }} reads this at the next brief.</label>
               <div class="flex flex-wrap gap-1.5">
