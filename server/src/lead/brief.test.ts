@@ -15,7 +15,7 @@ import { SessionManager } from '../session-manager.js'
 import { AgentToolService } from '../agent-tool-registry.js'
 import { registerAdapter, clearAdapters } from '../adapters/registry.js'
 import type { ICLIAdapter } from '../adapters/types.js'
-import type { ChatMessage, Persona, Session } from '../schemas.js'
+import { BriefSchema, type ChatMessage, type Persona, type Session } from '../schemas.js'
 import { LeadService, isBriefDue } from './lead-service.js'
 import { buildBriefPrompt } from './brief-prompt.js'
 import { buildWorkspaceDigest } from './workspace-digest.js'
@@ -112,7 +112,8 @@ describe('buildBriefPrompt', () => {
     expect(prompt).toContain(`[${chat.id.slice(0, 8)}] "Partners MVP" — Partners App`)
     expect(prompt).toContain('ended asking you: "Do you want me to deploy it?"')
     expect(prompt).toContain('Original request: Ship the partner page')
-    expect(prompt).toContain(`[${item.id.slice(0, 8)}] Partners App · task`)
+    expect(prompt).toContain('### Partners App — your messages: 1 (24h) / 1 (7d)')
+    expect(prompt).toContain(`[${item.id.slice(0, 8)}] task · open 0d · quiet 1 brief day, last moved 0h ago: Pick the commission split`)
     expect(prompt).toContain('`post_brief` exactly once')
     expect(prompt).toContain('You never change code or files.')
   })
@@ -135,7 +136,7 @@ describe('post_brief', () => {
     await tools.call(leadSession, 'update_action_item', { id: item.id.slice(0, 8), progress: 'Discussed 70/30 in Partners MVP', chat: chat.id.slice(0, 8) })
     const res = await tools.call(leadSession, 'post_brief', {
       headline: 'Partners is the day.',
-      top3: [
+      order: [
         { text: 'Deploy the partner page', why: 'Top of Focus', chat: chat.id.slice(0, 8) },
         { text: 'Answer the pilot question', why: 'Blocks the launch', item: item.id.slice(0, 8) },
       ],
@@ -147,8 +148,8 @@ describe('post_brief', () => {
     expect(res.isError).toBeFalsy()
     const card = manager.getSession(leadSession.id)!.messages.find((m) => m.metadata?.kind === 'brief')!
     const brief = card.metadata!.brief!
-    expect(brief.top3[0].sessionId).toBe(chat.id)
-    expect(brief.top3[1].itemId).toBe(item.id)
+    expect(brief.order![0].sessionId).toBe(chat.id)
+    expect(brief.order![1].itemId).toBe(item.id)
     expect(brief.updates).toEqual([expect.objectContaining({ itemId: item.id, text: 'Pick the commission split', change: 'progress: Discussed 70/30 in Partners MVP' })])
     expect(brief.waiting).toEqual([{ sessionId: chat.id, title: 'Partners MVP', projectName: 'Partners App', question: 'Do you want me to deploy it?' }])
     expect(brief.focusCheck.suggestions[0].projectId).toBe(partners.id)
@@ -162,7 +163,7 @@ describe('post_brief', () => {
     const leadSession = (await lead.ensureLeadSession())!
     const res = await tools.call(leadSession, 'post_brief', {
       headline: 'x', focus_check: { verdict: 'on_plan', note: 'ok' },
-      top3: [{ text: 'x', why: 'y', item: 'yyyy' }],
+      order: [{ text: 'x', why: 'y', item: 'yyyy' }],
       waiting_on_you: [{ chat: 'nope', question: '?' }], clean_up: [{ item: 'zzzz', suggestion: 'close', why: 'x' }],
     })
     expect(res.isError).toBe(true)
@@ -170,6 +171,123 @@ describe('post_brief', () => {
     expect(res.text).toContain('item "zzzz"')
     expect(res.text).toContain('item "yyyy"')
     expect(manager.getSession(leadSession.id)!.messages.some((m) => m.metadata?.kind === 'brief')).toBe(false)
+  })
+
+  it('needs each order entry to be exactly one chat or one item', async () => {
+    const { chat, item } = await world()
+    const leadSession = (await lead.ensureLeadSession())!
+    for (const entry of [{ text: 'loose', why: 'w' }, { text: 'both', why: 'w', chat: chat.id.slice(0, 8), item: item.id.slice(0, 8) }]) {
+      const res = await tools.call(leadSession, 'post_brief', { headline: 'x', focus_check: { verdict: 'on_plan', note: 'ok' }, order: [entry] })
+      expect(res.isError).toBe(true)
+      expect(res.text).toContain('exactly one')
+    }
+  })
+
+  it('refuses a snoozed item, or the same thing twice, in the order', async () => {
+    const { item } = await world()
+    const leadSession = (await lead.ensureLeadSession())!
+    const base = { headline: 'x', focus_check: { verdict: 'on_plan', note: 'ok' } }
+    const twice = await tools.call(leadSession, 'post_brief', { ...base, order: [{ text: 'a', why: 'w', item: item.id.slice(0, 8) }, { text: 'b', why: 'w', item: item.id }] })
+    expect(twice.isError).toBe(true)
+    expect(twice.text).toContain('goes in once')
+    await storage.updateActionItem(item.id, { snoozedUntil: Date.now() + 86_400_000 })
+    const snoozed = await tools.call(leadSession, 'post_brief', { ...base, order: [{ text: 'a', why: 'w', item: item.id.slice(0, 8) }] })
+    expect(snoozed.isError).toBe(true)
+    expect(snoozed.text).toContain('snoozed')
+  })
+
+  it('still reads briefs stored before the order (a top 3, no order)', () => {
+    const old = { at: 1, since: 0, headline: 'h', top3: [{ text: 't', why: 'w' }], waiting: [], focusCheck: { verdict: 'on_plan', note: 'n', suggestions: [] }, done: [], cleanUp: [], activity: [] }
+    expect(BriefSchema.parse(old)).toMatchObject({ top3: [{ text: 't' }] })
+  })
+
+  it("sets today's order and counts the day for each open item", async () => {
+    const { chat, item } = await world()
+    const leadSession = (await lead.ensureLeadSession())!
+    await tools.call(leadSession, 'post_brief', {
+      headline: 'x', focus_check: { verdict: 'on_plan', note: 'ok' },
+      order: [{ text: 'Split', why: 'Blocks launch', item: item.id.slice(0, 8) }, { text: 'Deploy', why: 'Asked', chat: chat.id.slice(0, 8) }],
+    })
+    const state = await storage.getLeadState()
+    expect(state.itemBriefs?.[item.id]).toMatchObject({ days: 1 })
+    const today = await lead.today()
+    expect(today).toMatchObject({ carried: false, cleared: [] })
+    expect(today.open.map((e) => e.itemId ?? e.sessionId)).toEqual([item.id, chat.id])
+
+    // Resolving the item clears it; the order reads it live.
+    await storage.updateActionItem(item.id, { status: 'done' })
+    expect((await lead.today()).cleared.map((e) => e.itemId)).toEqual([item.id])
+  })
+
+  it('refuses once when a stalled item has no verdict, then fills one in', async () => {
+    const { item } = await world()
+    // Quiet for two brief days already: today is its third.
+    await storage.updateLeadState((s) => { s.itemBriefs = { [item.id]: { days: 2, lastDay: '2000-01-01', lastAt: Date.now() } } })
+    const leadSession = (await lead.ensureLeadSession())!
+    const args = { headline: 'x', focus_check: { verdict: 'on_plan', note: 'ok' }, order: [] }
+    const first = await tools.call(leadSession, 'post_brief', args)
+    expect(first.isError).toBe(true)
+    expect(first.text).toContain(`[${item.id.slice(0, 8)}] "Pick the commission split"`)
+
+    const second = await tools.call(leadSession, 'post_brief', args)
+    expect(second.isError).toBeFalsy()
+    const brief = manager.getSession(leadSession.id)!.messages.find((m) => m.metadata?.kind === 'brief')!.metadata!.brief!
+    expect(brief.stalled).toEqual([expect.objectContaining({ itemId: item.id, briefDays: 3, suggestion: 'push' })])
+    expect((await storage.getLeadState()).itemBriefs?.[item.id].days).toBe(3)
+  })
+
+  it("keeps the lead's own verdict on a stalled item", async () => {
+    const { item } = await world()
+    await storage.updateLeadState((s) => { s.itemBriefs = { [item.id]: { days: 2, lastDay: '2000-01-01', lastAt: Date.now() } } })
+    const leadSession = (await lead.ensureLeadSession())!
+    const res = await tools.call(leadSession, 'post_brief', {
+      headline: 'x', focus_check: { verdict: 'on_plan', note: 'ok' }, order: [],
+      stalled: [{ item: item.id.slice(0, 8), suggestion: 'drop', why: 'The pilot was cancelled.' }],
+    })
+    expect(res.isError).toBeFalsy()
+    const brief = manager.getSession(leadSession.id)!.messages.find((m) => m.metadata?.kind === 'brief')!.metadata!.brief!
+    expect(brief.stalled).toEqual([expect.objectContaining({ itemId: item.id, suggestion: 'drop', why: 'The pilot was cancelled.' })])
+  })
+
+  it('shows the lead stalled items and the order so far in the next prompt', async () => {
+    const { persona, item } = await world()
+    await storage.updateLeadState((s) => { s.itemBriefs = { [item.id]: { days: 2, lastDay: '2000-01-01', lastAt: Date.now() } } })
+    const leadSession = (await lead.ensureLeadSession())!
+    await tools.call(leadSession, 'post_brief', {
+      headline: 'x', focus_check: { verdict: 'on_plan', note: 'ok' },
+      order: [{ text: 'Split', why: 'w', item: item.id.slice(0, 8) }],
+      stalled: [{ item: item.id.slice(0, 8), suggestion: 'push', why: 'Blocks launch.' }],
+    })
+    await lead.reorderToday([item.id], { id: item.id, reason: 'Waiting on the partner' })
+    const now = Date.now()
+    const prompt = buildBriefPrompt({
+      digest: await buildWorkspaceDigest({ storage }, { since: now - 86_400_000, now }), lead: persona as Persona,
+      projects: await storage.listProjects(), focus: [], itemBriefs: { [item.id]: { days: 3, lastDay: '2000-01-01', lastAt: now } }, today: await lead.today(now), now,
+    })
+    expect(prompt).toContain('## Stalled')
+    expect(prompt).toContain(`[${item.id.slice(0, 8)}] Pick the commission split (Partners App) — quiet 4 brief days`)
+    expect(prompt).toContain("## Today's order so far")
+    expect(prompt).toContain('1. Split')
+    expect(prompt).toContain('- "Split": Waiting on the partner')
+  })
+})
+
+describe('set_today_order', () => {
+  it('replaces the order when you ask, and refuses inside the brief', async () => {
+    const { chat, item } = await world()
+    const thread = (await lead.ensureLeadSession())!
+    const ok = await tools.call(thread, 'set_today_order', { order: [{ chat: chat.id.slice(0, 8) }, { item: item.id.slice(0, 8), why: 'After the deploy' }] })
+    expect(ok.isError).toBeFalsy()
+    expect((await lead.today()).open).toEqual([
+      { text: 'Partners MVP', why: 'You asked.', sessionId: chat.id },
+      { text: 'Pick the commission split', why: 'After the deploy', itemId: item.id },
+    ])
+    expect((await tools.call(thread, 'set_today_order', { order: [{ item: 'nope' }] })).isError).toBe(true)
+
+    // A brief turn is CodePipe's, not the user's word.
+    manager.getSession(thread.id)!.messages.push({ ...msg('user', 'Write the brief', Date.now()), metadata: { kind: 'prompt' } })
+    const refused = await tools.call(thread, 'set_today_order', { order: [{ item: item.id.slice(0, 8) }] })
+    expect(refused.isError).toBe(true)
   })
 })
 
@@ -189,7 +307,7 @@ describe('runBrief', () => {
     // The lead calls post_brief during its turn.
     const leadSession = manager.getSession(first.sessionId!)!
     await vi.waitFor(() => expect(manager.isBusy(leadSession.id)).toBe(true), { timeout: 5_000 })
-    await tools.call(leadSession, 'post_brief', { headline: 'Day', top3: [], focus_check: { verdict: 'on_plan', note: 'ok' } })
+    await tools.call(leadSession, 'post_brief', { headline: 'Day', order: [], focus_check: { verdict: 'on_plan', note: 'ok' } })
 
     await lead.whenIdle()
     const state = await lead.status()
@@ -264,6 +382,32 @@ describe('lead routes (brief)', () => {
     expect(res.body.openActions).toHaveLength(1)
   })
 
+  it("GET /today returns today's order; PUT /today/order reorders it and 400s on a mismatch", async () => {
+    const { chat, item } = await world()
+    expect((await request(app()).get('/api/lead/today')).body).toMatchObject({ date: null, open: [], cutoffAt: expect.any(Number) })
+    expect((await request(app()).put('/api/lead/today/order').send({ order: [item.id] })).status).toBe(400) // no order yet
+
+    const thread = (await lead.ensureLeadSession())!
+    await tools.call(thread, 'post_brief', {
+      headline: 'x', focus_check: { verdict: 'on_plan', note: 'ok' },
+      order: [{ text: 'Split', why: 'w', item: item.id.slice(0, 8) }, { text: 'Deploy', why: 'w', chat: chat.id.slice(0, 8) }],
+    })
+    const res = await request(app()).put('/api/lead/today/order').send({ order: [chat.id, item.id], moved: item.id, reason: 'After the deploy' })
+    expect(res.status).toBe(200)
+    expect(res.body.open.map((e: { text: string }) => e.text)).toEqual(['Deploy', 'Split'])
+    expect(res.body.skipped).toEqual([expect.objectContaining({ text: 'Split', reason: 'After the deploy' })])
+    expect((await request(app()).get('/api/lead/today')).body.open).toHaveLength(2)
+
+    expect((await request(app()).put('/api/lead/today/order').send({ order: [chat.id] })).status).toBe(400)
+    expect((await request(app()).put('/api/lead/today/order').send({ order: ['not-a-uuid'] })).status).toBe(400)
+  })
+
+  it('PUT /schedule keeps the cutoff when a schedule comes without one', async () => {
+    await request(app()).put('/api/lead/schedule').send({ schedule: { enabled: true, hour: 9, weekdaysOnly: false, cutoffHour: 16 } })
+    const res = await request(app()).put('/api/lead/schedule').send({ schedule: { enabled: true, hour: 8, weekdaysOnly: true } })
+    expect(res.body.schedule).toEqual({ enabled: true, hour: 8, weekdaysOnly: true, cutoffHour: 16 })
+  })
+
   it('PUT /schedule 400s without a full schedule', async () => {
     expect((await request(app()).put('/api/lead/schedule').send({})).status).toBe(400)
     expect((await request(app()).put('/api/lead/schedule').send({ schedule: { enabled: true, hour: 9 } })).status).toBe(400)
@@ -301,7 +445,7 @@ describe('the scheduler tick', () => {
 })
 
 describe('post_brief grounding', () => {
-  const minimal = { headline: 'Day', top3: [], focus_check: { verdict: 'on_plan', note: 'ok' } }
+  const minimal = { headline: 'Day', order: [], focus_check: { verdict: 'on_plan', note: 'ok' } }
 
   it('posts one brief per run', async () => {
     await world()
@@ -312,12 +456,12 @@ describe('post_brief grounding', () => {
     expect(manager.getSession(thread.id)!.messages.filter((m) => m.metadata?.kind === 'brief')).toHaveLength(1)
   })
 
-  it('refuses unknown top-3 chats, suggestion projects and done projects', async () => {
+  it('refuses unknown order chats, suggestion projects and done projects', async () => {
     await world()
     const thread = (await lead.ensureLeadSession())!
     const res = await tools.call(thread, 'post_brief', {
       headline: 'x',
-      top3: [{ text: 't', why: 'w', chat: 'ghost' }],
+      order: [{ text: 't', why: 'w', chat: 'ghost' }],
       focus_check: { verdict: 'shifted', note: 'n', suggestions: [{ kind: 'add', label: 'l', project: 'atlantis', why: 'w' }] },
       done: [{ text: 'd', project: 'lemuria' }],
     })
@@ -363,7 +507,7 @@ describe('brief runs, end to end', () => {
     const run = await lead.runBrief({ scheduled: false })
     const thread = manager.getSession(run.sessionId!)!
     await vi.waitFor(() => expect(manager.isBusy(thread.id)).toBe(true), { timeout: 5_000 })
-    await tools.call(thread, 'post_brief', { headline: 'Day', top3: [], focus_check: { verdict: 'on_plan', note: 'ok' } })
+    await tools.call(thread, 'post_brief', { headline: 'Day', order: [], focus_check: { verdict: 'on_plan', note: 'ok' } })
     await lead.whenIdle()
     const state = await storage.getLeadState()
     expect(state.lastBriefAt).toBeGreaterThanOrEqual(started)
@@ -376,7 +520,7 @@ describe('brief runs, end to end', () => {
       const run = await lead.runBrief({ scheduled: false })
       const thread = manager.getSession(run.sessionId!)!
       await vi.waitFor(() => expect(manager.isBusy(thread.id)).toBe(true), { timeout: 5_000 })
-      const res = await tools.call(thread, 'post_brief', { headline: 'Day', top3: [], focus_check: { verdict: 'on_plan', note: 'ok' } })
+      const res = await tools.call(thread, 'post_brief', { headline: 'Day', order: [], focus_check: { verdict: 'on_plan', note: 'ok' } })
       await lead.whenIdle()
       return { res, thread }
     }
@@ -390,7 +534,7 @@ describe('brief runs, end to end', () => {
     const { chat, item } = await world()
     const thread = (await lead.ensureLeadSession())!
     await tools.call(thread, 'post_brief', {
-      headline: 'Day', top3: [{ text: 't', why: 'w', chat: chat.id.slice(0, 8) }],
+      headline: 'Day', order: [{ text: 't', why: 'w', chat: chat.id.slice(0, 8) }],
       waiting_on_you: [{ chat: chat.id.slice(0, 8), question: 'Deploy?' }],
       focus_check: { verdict: 'mixed', note: 'n', question: 'Which first?' },
       clean_up: [{ item: item.id.slice(0, 8), suggestion: 'close', why: 'done' }],

@@ -12,12 +12,16 @@ import path from 'path'
 
 import type { IStorageLayer } from '../storage.js'
 import type { ISessionManager } from '../session-manager.js'
-import { DEFAULT_BRIEF_SCHEDULE, type BriefSchedule, type FocusItem, type LeadState, type LeadStatus, type Persona, type Project, type Session } from '../schemas.js'
+import { type BriefSchedule, type FocusItem, type LeadState, type LeadStatus, type Persona, type Project, type Session } from '../schemas.js'
 import { READ_ONLY_SETTINGS } from '../provider-settings.js'
 import { isStandupDue } from '../standup.js'
 import { log } from '../logger.js'
-import { buildWorkspaceDigest, type WorkspaceDigest } from './workspace-digest.js'
+import { buildWorkspaceDigest, loadUserChats, type DigestSources, type WorkspaceDigest } from './workspace-digest.js'
 import { buildBriefPrompt } from './brief-prompt.js'
+import { reorder, resolveToday, scheduleOf, type TodayView } from './today.js'
+
+/** A reorder that doesn't match today's open entries (a 400, not a 500). */
+export class TodayOrderError extends Error {}
 
 const WORKSPACE_PROJECT_NAME = 'Workspace'
 const DAY = 86_400_000
@@ -34,11 +38,6 @@ const BRIEF_TIMEOUT_MS = 15 * 60_000
 export function isBriefDue(schedule: BriefSchedule, lastRunOrAttemptAt: number | undefined, now: Date): boolean {
   if (schedule.weekdaysOnly && (now.getDay() === 0 || now.getDay() === 6)) return false
   return isStandupDue(schedule, lastRunOrAttemptAt, now)
-}
-
-/** The stored schedule, or the default (daily at 9 AM). */
-function scheduleOf(state: LeadState): BriefSchedule {
-  return state.schedule ?? { ...DEFAULT_BRIEF_SCHEDULE }
 }
 
 export interface BriefRunResult {
@@ -61,6 +60,11 @@ export class LeadService {
     private readonly sessionManager: ISessionManager,
     private readonly dataDir: string,
   ) {}
+
+  /** Where the digest and today's order read your chats: stored, or live while running. */
+  private get sources(): DigestSources {
+    return { storage: this.storage, liveSession: (id) => this.sessionManager.getSession(id) }
+  }
 
   /** The internal Workspace project, created on first use. */
   workspaceProject(): Promise<Project> {
@@ -103,13 +107,46 @@ export class LeadService {
   async digest(): Promise<WorkspaceDigest> {
     const state = await this.storage.getLeadState()
     return buildWorkspaceDigest(
-      { storage: this.storage, liveSession: (id) => this.sessionManager.getSession(id) },
+      this.sources,
       { since: state.lastBriefAt ?? Date.now() - DAY },
     )
   }
 
   async setSchedule(schedule: BriefSchedule): Promise<BriefSchedule> {
-    return (await this.storage.updateLeadState((s) => { s.schedule = schedule })).schedule!
+    // A schedule sent without a cutoff (the brief-time picker) keeps the one set.
+    return (await this.storage.updateLeadState((s) => {
+      s.schedule = { ...schedule, cutoffHour: schedule.cutoffHour ?? s.schedule?.cutoffHour }
+    })).schedule!
+  }
+
+  // -----------------------------------------------------------------------
+  // Today's order
+  // -----------------------------------------------------------------------
+
+  /** Today's order as it stands: open entries in order, what's cleared, and when #1 is due. */
+  async today(now = Date.now()): Promise<TodayView> {
+    const [state, items, chats] = await Promise.all([this.storage.getLeadState(), this.storage.listActionItems(), this.userChats()])
+    return resolveToday(state.today, items, chats, scheduleOf(state), now)
+  }
+
+  /** You reordered today's open entries; `moved`/`reason`: what you moved down, and why. */
+  async reorderToday(ids: string[], moved?: { id: string; reason: string }): Promise<TodayView> {
+    const now = Date.now()
+    const view = await this.today(now)
+    let error: string | null = 'There is no order for today yet.'
+    await this.storage.updateLeadState((s) => {
+      if (!s.today) return
+      const next = reorder(s.today, view, ids, now, moved)
+      if (typeof next === 'string') { error = next; return }
+      error = null
+      s.today = next
+    })
+    if (error) throw new TodayOrderError(error)
+    return this.today(now)
+  }
+
+  private userChats(): Promise<Session[]> {
+    return loadUserChats(this.sources)
   }
 
   // -----------------------------------------------------------------------
@@ -143,10 +180,13 @@ export class LeadService {
       }
       await recordAttempt()
       const digest = await buildWorkspaceDigest(
-        { storage: this.storage, liveSession: (id) => this.sessionManager.getSession(id) },
+        this.sources,
         { since: state.lastBriefAt ?? startedAt - DAY, now: startedAt },
       )
-      const prompt = buildBriefPrompt({ digest, lead: lead!, projects, focus: state.focus, memo: state.memo, now: startedAt })
+      const prompt = buildBriefPrompt({
+        digest, lead: lead!, projects, focus: state.focus, memo: state.memo,
+        itemBriefs: state.itemBriefs, today: await this.today(startedAt), now: startedAt,
+      })
       this.track(this.finishBrief(session.id, prompt, startedAt))
       return { ran: true, sessionId: session.id }
     } catch (err) {

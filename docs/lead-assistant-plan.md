@@ -11,8 +11,9 @@ Updated: 2026-11-22.
 The team lead acts as your assistant at the workspace level. Each morning
 it reads your open chats and your git activity, compares them with your
 Focus list, action items and board, and writes a brief in its own thread:
-today's top 3, what's waiting on you, whether your focus has shifted, what
-got done, and what to clean up. You reply to it like any chat.
+today's order (up to 5, #1 first), items that stopped moving, what's
+waiting on you, whether your focus has shifted, what got done, and what to
+clean up. You reply to it like any chat.
 
 The lead never changes code. It reads; it writes only CodePipe data (Focus,
 workspace action items, its memo). Changes to a project go through a project
@@ -69,7 +70,10 @@ quietest chats shrink to first message + last turn.
 One turn in the lead's session reads the digest and writes the brief as
 structured JSON (rendered by `BriefingCard`) plus a short message:
 
-- **Today**: top 3, ranked against Focus (a chat or an action item).
+- **Today**: the order, up to 5, ranked against Focus (each a chat or an
+  action item); see docs/today-queue-plan.md. Briefs before it had a top 3.
+- **Not moving**: items quiet for 3+ briefs, each with push / snooze /
+  unblock / drop.
 - **Waiting on you**: each chat's open question, quoted, with a link.
 - **Focus check**: your 24h activity vs. Focus. When they disagree, the lead
   decides (clear, sustained shift → suggests a Focus change) or **asks how
@@ -135,7 +139,7 @@ alongside the commits, and can mark related action items resolved.
 - Items the lead suggests on its own are credited to it and count toward
   that project's team queue (`MAX_OPEN_ACTIONS`); at the limit it must name
   which waiting item to clean up instead. Items you ask it to add are yours
-  and never capped. The brief's `top3` can point at an action item as well
+  and never capped. The brief's `order` can point at an action item as well
   as a chat.
 
 ## Build phases

@@ -52,7 +52,7 @@ export function isUserChat(s: { kind?: string }): boolean {
 }
 
 /** Your own messages — not machine-built prompts. */
-function isYours(m: ChatMessage): boolean {
+export function isYours(m: ChatMessage): boolean {
   return m.role === 'user' && m.metadata?.kind !== 'prompt'
 }
 

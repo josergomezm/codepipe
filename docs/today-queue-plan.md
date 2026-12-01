@@ -1,0 +1,232 @@
+# Today queue, lead nudges & stage images — plan
+
+Status: **phase 1 done**; phases 2–6 planned.
+Updated: 2026-12-01.
+Mockups: the "Lead & Action Items layouts" design canvas (rounds 2 and 3).
+
+## Goal
+
+The lead and your action items become the stars whenever something is
+pending. You work through **one item at a time, in the lead's order**. The
+lead pushes harder as the day goes on: in the app, on a floating button on
+every page, and with phone banners. Each urgency stage shows an image you
+choose.
+
+## Ground rules (every phase)
+
+- **No hard-coded name.** The lead is always named from its persona
+  (`lead.name`). Nothing in code, copy or defaults uses a name.
+- **Review before committing.** Review each phase against
+  `docs/code-review.md`, then commit it.
+- **Tests.** Server logic gets vitest tests. The client has no test setup, so
+  keep the logic (stage math, order resolution, streak) on the server, or in
+  plain functions the server tests cover, and check the UI by hand.
+- **Live updates.** Today, the lead button and the sidebar badge update from
+  the existing websocket events when an item changes anywhere. They never
+  poll.
+- **Local time.** All times (day start, cutoff, "today") use the server's
+  local time through `dates.ts`, like due reminders.
+- **Phone first.** Every surface is laid out for a phone first. That's where
+  nudges are answered.
+
+## Why the lead doesn't re-rank items today
+
+1. **No memory between briefs.** Each brief starts from zero apart from the
+   free-text memo, so the lead can't see "listed 3 times, nothing moved".
+2. **Nothing to re-rank with.** Items have no rank. During a brief
+   `update_action_item` can only reword, re-date or log progress, and it
+   refuses snooze and blocking.
+3. **`clean_up` is passive.** It only asks for items that "look stale or
+   settled". Nothing compares your effort per project with the items in each
+   project, and nothing requires the lead to push you or suggest dropping
+   something.
+
+## Phase 1 — The lead remembers and orders (server) — done
+
+- **The cutoff** (when #1 is due) is `schedule.cutoffHour` in the brief
+  schedule, default 18, always at least an hour after the brief. The day
+  starts when the brief runs, and `weekdaysOnly` decides the days off, so
+  there's no separate "day" setting. A schedule sent without a cutoff keeps
+  the one already set. Today's view gives it as `cutoffAt` (none on a day
+  off).
+- **Item memory** lives in `lead-state.json` → `itemBriefs`, keyed by item id,
+  not on the item. The item's own `updatedAt` is "last moved": any update
+  before the brief (progress, an edit, a snooze, you touching it) starts the
+  count over. During the brief only progress the lead logs from a chat does,
+  so rewording an item can't dodge its verdict.
+  - `days`: brief days in a row it sat open and didn't move. Several "Brief me
+    now" runs in one day count once.
+  - Only open, blocking, unsnoozed items are counted. The rest drop out of the
+    record.
+  - The prompt shows it on every item line: "quiet 3 brief days, last moved
+    6d ago".
+- **Effort next to items.** Open items are grouped under their project with
+  your message counts there (24h / 7d).
+- **Stalled rule.** An item quiet for 3+ brief days (this one included) is
+  listed under "Stalled". The brief must give each one a `stalled` entry:
+  `push`, `snooze`, `unblock` or `drop`, plus why.
+  - If the lead leaves one out, `post_brief` refuses **once** per run and
+    names it (`stalledRefusedAt`).
+  - On the next try, code fills in `push` with a stock reason. A brief never
+    fails, or loops, over this.
+  - The brief card shows them under "Not moving", with Snooze and Drop.
+- **Today's order replaces `top3`.** `post_brief` takes `order`: up to 5
+  entries, each exactly one open item or one open chat.
+  - It's stored as `today: { date, setAt, order, cleared, skipped }`.
+  - `top3` stays optional so old briefs still render, and the card shows
+    whichever a brief has.
+- **Where each entry stands is read live**, so clearing something anywhere
+  clears it here:
+  - **Cleared:** an item resolved; a chat you replied in after the order was
+    set; a chat you deleted (deleting means done).
+  - **Gone, not a win:** an item dismissed, snoozed or missing.
+  - Re-running the brief the same day keeps what's already cleared.
+  - On a later day with no new brief, the old order shows as `carried`: only
+    what's still open.
+- **Changing the order:**
+  - The lead tool `set_today_order` works only on your word; it's refused
+    inside a brief.
+  - Both refuse a snoozed item, the same thing twice, and a change to an order
+    that was replaced meanwhile.
+  - `PUT /api/lead/today/order` takes every open entry once, in the new order,
+    plus an optional `moved` and `reason`. The reason goes into the next
+    brief's prompt, never into the chat.
+  - `GET /api/lead/today` returns the view.
+- **Left for phase 2:** the client callers of the two routes, "It's blocked" (the client marks the item not blocking
+  and moves it down), and a control to set the cutoff.
+
+## Phase 2 — Today page (client)
+
+- A new `/today` route and a "Today" entry at the top of the sidebar, with a
+  `cleared / total` badge. It's where the app opens when no `?session=` is
+  given. Chat deep links keep working. The installed app (`start_url: "/"`)
+  therefore opens on Today.
+- **App-icon shortcuts.** Add `shortcuts` to `client/public/manifest.webmanifest`
+  so a long-press on the CodePipe icon offers "Today" (`/today`) and "Message
+  the lead" (`/today#lead`, which focuses the lead's input). Give each a PNG
+  icon (Android ignores SVG here). Android only picks them up when the PWA is
+  reinstalled or updated, so check on the phone.
+- **Hero card for #1:**
+  - a countdown ring to `cutoffAt`. It also shows the time as text ("2h 14m
+    left"), so it isn't colour-only and screen readers can read it.
+  - big answer buttons (decision options, steps, or "Open chat")
+  - small links underneath: skip (asks why), snooze, not blocking
+- **Queue column:** items 2–5 fade the further down they are. On a phone, the
+  queue sits under the card.
+- **Above the card:** the progress bar. The streak joins it in phase 6.
+- **The lead's thread under the card:** the existing `MessageList` and
+  `ChatInput`. They follow the sessions store's single `activeSessionId`, so
+  Today sets that to the lead's thread, the way the lead's page does now.
+- **No duplicate actions.** Reuse the actions `ActionItemCard` already has.
+- **Motion.** Pulsing and ring animations respect `prefers-reduced-motion`.
+
+## Phase 3 — Lead button on every other page
+
+- A floating button with the current stage image (or the lead's avatar) inside
+  a ring that drains toward the cutoff, and a badge with the number of items
+  still open.
+- **Peek bubble:** a short bubble shows one line about #1 with **Do it now**
+  and **Later**. It never stacks. It shows:
+  - when a stage changes
+  - once when you open the app while #1 is still open, so opening mid-stage
+    doesn't leave you with only the ring and the badge
+  
+  **Later** hides it until the next stage. It's a bubble, never a pop-up that
+  blocks the screen.
+- **Not doing: native Android chat bubbles.** They need a native app with its
+  own push setup (Firebase); a PWA can't post one. Revisit only if the banners
+  and this bubble prove easy to ignore.
+- **Sheet:** tapping opens a sheet with two tabs, Needs you and Chat. "Full
+  view" goes to `/today`. Hidden on `/today`. On a phone, the sheet takes the
+  full width.
+- **The Chat tab can't reuse `MessageList`/`ChatInput` as they are.** Both
+  follow the one active session, and on these pages that's the project chat.
+  For v1:
+  - The Chat tab shows the lead's latest message, plus a small input that
+    sends to the lead's thread by its session id without switching the active
+    session. Check that the send path takes an explicit session id.
+  - The full thread stays on `/today`.
+  - A session-scoped `MessageList` is a later refactor, not part of this plan.
+
+## Phase 4 — Nudge stages and phone banners
+
+- **Settings** in `lead-state.json` → `nudges`:
+  - push on or off
+  - `stages[]` (up to 6), each `{ id, name, trigger, image? }`
+  - default triggers: with the brief · 5h before the cutoff · 1h before ·
+    missed (the next morning)
+  - default names are generic ("Calm", "Uneasy", "Panicking", "Melted")
+- **One morning notification, not three.** Today the morning can bring the
+  brief push, the due-reminder push and now stage 1.
+  - Stage 1 *is* the brief notification.
+  - While nudges are on, due reminders fold into it ("+2 due today") instead
+    of sending their own push.
+- **Ticker:** a 5-minute tick, modelled on `due-reminders.ts`.
+  - It works out which stage #1 is in and sends **one push per stage**.
+  - Sent stages are persisted as `date + itemId + stageId`, so a restart
+    never repeats one. Clearing #1 resets the stages for #2.
+  - No push before the day starts or on days off.
+- **Push payload.** Each push has:
+  - `tag: 'lead-nudge'`, so it replaces the last banner
+  - `image`: an absolute URL on the app's own origin, so the phone can fetch it
+    over the tailnet
+  - `actions`: two at most
+- **Text.** The brief writes the stage lines for #1 in the lead's voice during
+  its existing AI call. When #1 changes during the day, a template fills in
+  (item text + time left). No extra AI calls. Copy that mentions the streak
+  waits until phase 6.
+- **Not on the screen you're using.** `sendToAll` also reaches the desktop.
+  `sw.js` drops a `lead-nudge` push when any CodePipe window is focused,
+  because the in-app bubble already shows it. Choosing which devices get
+  nudges is for later.
+- **`sw.js` changes:**
+  - Pass `image` and `actions` through.
+  - In `notificationclick`, read `event.action`. *Do it now* opens `/today`.
+    *Later* POSTs to push the next stage back 30 minutes (same origin, so no
+    auth to add). *It's blocked* opens `/today` with the blocked prompt.
+- **Platform limits:**
+  - Web Push can't show a live ticking countdown (native apps can). The time
+    left is written in when the push is sent.
+  - iOS shows neither images nor action buttons. There it's title, text and a
+    tap that opens the app.
+
+## Phase 5 — Your images per stage
+
+- **Upload.** Upload, replace and remove one image per stage. Reuse the
+  persona avatar pattern: multer, a data folder, served under
+  `/api/nudges/images/<file>`.
+  - Accept PNG, JPEG, GIF and WebP, up to 5 MB each. Phones download banner
+    images, often over mobile data.
+  - Replacing or removing an image deletes the old file. Removing a stage
+    removes its image.
+  - Each upload gets a new filename, so caches pick it up.
+- **Display.** Images are cropped square for the button and thumbnail, and 2:1
+  for the expanded banner. GIFs animate in the app. On a phone banner, expect
+  the first frame (check on a device).
+- **Upload straight from the phone keyboard (Gboard GIF search).**
+  - Each stage slot gets a paste target as well as the file picker. It's a
+    focusable field that takes `paste` and `drop` events and reads the image
+    from the clipboard data.
+  - When Gboard can't insert into a field, it copies the GIF instead, so a
+    long-press Paste has to work too.
+  - Some keyboards send WebP or MP4 instead of GIF: accept WebP, and explain
+    MP4 in a clear error.
+  - **Test on a real Android phone with Chrome and the installed PWA.**
+
+## Phase 6 — Light game layer
+
+- **Streak:** working days in a row (days off follow `weekdaysOnly`) on which #1 was cleared
+  before the cutoff. "It's blocked" never breaks it.
+  - Stored in `lead-state.json` as `streak: { count, best, lastDay }`.
+  - Turn on the streak lines in the nudge text.
+- **The rest:** the progress bar, the stage image as the lead's mood, and a
+  small celebration when #1 is cleared.
+- **Not doing:** points, XP, badges, levels or leaderboards. They reward
+  closing small items over the important one.
+
+## Open questions
+
+- Should a waiting chat count as cleared when you reply, or only when the chat
+  ends without a question?
+- When #1 is skipped, does the streak follow the new #1, or is that day lost?
+- Where do these settings live: the lead's page, or a Today settings sheet?

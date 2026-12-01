@@ -1,6 +1,6 @@
 import { Router } from 'express'
-import type { LeadService } from '../lead/lead-service.js'
-import { PutBriefScheduleRequestSchema, PutFocusRequestSchema } from '../schemas.js'
+import { TodayOrderError, type LeadService } from '../lead/lead-service.js'
+import { PutBriefScheduleRequestSchema, PutFocusRequestSchema, PutTodayOrderRequestSchema } from '../schemas.js'
 import { log } from '../logger.js'
 
 /** The lead assistant: /api/lead */
@@ -50,6 +50,36 @@ export function createLeadRoutes(lead: LeadService): Router {
     } catch (err) {
       log.error('api', 'Failed to start the brief', err)
       res.status(500).json({ error: 'Failed to start the brief' })
+    }
+  })
+
+  // GET /api/lead/today — today's order: open entries in order, what's cleared, when #1 is due
+  router.get('/today', async (_req, res) => {
+    try {
+      res.json(await lead.today())
+    } catch (err) {
+      log.error('api', "Failed to read today's order", err)
+      res.status(500).json({ error: "Failed to read today's order" })
+    }
+  })
+
+  // PUT /api/lead/today/order — reorder today's open entries; moved + reason: what you moved down and why
+  router.put('/today/order', async (req, res) => {
+    const parsed = PutTodayOrderRequestSchema.safeParse(req.body)
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.format() })
+      return
+    }
+    const { order, moved, reason } = parsed.data
+    try {
+      res.json(await lead.reorderToday(order, moved ? { id: moved, reason: reason ?? '' } : undefined))
+    } catch (err) {
+      if (err instanceof TodayOrderError) {
+        res.status(400).json({ error: err.message })
+        return
+      }
+      log.error('api', "Failed to reorder today's order", err)
+      res.status(500).json({ error: "Failed to reorder today's order" })
     }
   })
 

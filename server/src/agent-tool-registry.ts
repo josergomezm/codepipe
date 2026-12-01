@@ -34,6 +34,8 @@ import {
   MAX_CHANGE_CHARS,
   MAX_PROGRESS_CHARS,
   MAX_PROGRESS_ENTRIES,
+  MAX_TODAY_ENTRIES,
+  StalledSuggestionSchema,
   type ActionFieldValues,
   type ActionDraft,
   type Brief,
@@ -45,9 +47,11 @@ import {
   type Session,
   type SessionKind,
   type Todo,
+  type TodayEntry,
 } from './schemas.js'
 import { clip, clipEnd, digestChat, extractTurns, isUserChat, type Turn } from './lead/chat-digest.js'
 import { activityRows, loadUserChats } from './lead/workspace-digest.js'
+import { STALE_ORDER, countBriefDay, duplicateRefs, quietDays, resolveToday, scheduleOf, setOrder as nextTodayState, stalledItems } from './lead/today.js'
 import { findDuplicateAction, recordActionItem, teamQueueFull } from './action-items.js'
 import {
   MAX_OPEN_ACTIONS,
@@ -1050,9 +1054,85 @@ const runIdea: ToolDef = {
   },
 }
 
+/** An open, unsnoozed item for today's order — or why it can't go there. */
+function orderItem(openItems: ActionItem[], ref: string, now: number): ActionItem | string {
+  const item = matchById(openItems, ref)
+  if (!item) return `item "${ref}"`
+  return item.snoozedUntil && item.snoozedUntil > now ? `item "${ref}" (snoozed: it can't be in today's order)` : item
+}
+
+/** Why an order can't be used: each thing goes in once. */
+function duplicatesNote(order: TodayEntry[]): string | null {
+  const dupes = duplicateRefs(order)
+  return dupes.length ? `each item or chat goes in once (repeated: ${dupes.map(shortId).join(', ')})` : null
+}
+
+const SetTodayOrderArgs = z.object({
+  order: z.array(z.object({ chat: z.string().optional(), item: z.string().optional(), why: z.string().trim().max(300).optional() })).min(1).max(MAX_TODAY_ENTRIES),
+})
+
+const setTodayOrder: ToolDef = {
+  name: 'set_today_order',
+  kinds: ['lead'],
+  description: () =>
+    `Replace today's order — what the user works through one at a time, #1 first (up to ${MAX_TODAY_ENTRIES}). Only when the user asks in their own message ("put X first", "take Y off today"); send the whole new order. Each entry is one open action item or one open chat. What they already cleared today stays cleared.`,
+  inputSchema: () => ({
+    type: 'object',
+    properties: {
+      order: {
+        type: 'array',
+        description: 'The whole new order, most important first.',
+        items: {
+          type: 'object',
+          properties: {
+            item: { type: 'string', description: 'Action item [id] (or chat).' },
+            chat: { type: 'string', description: 'Open chat [id] (or item).' },
+            why: { type: 'string', description: 'One line: why it sits here.' },
+          },
+        },
+      },
+    },
+    required: ['order'],
+  }),
+  async run(ctx, raw) {
+    const parsed = parseArgs(SetTodayOrderArgs, raw)
+    if ('error' in parsed) return parsed.error
+    if (inInternalTurn(ctx)) return { text: "Order not changed — in a brief, set it with post_brief's `order`.", isError: true }
+    const { storage } = ctx.deps
+    const [chats, items, state] = await Promise.all([userChats(ctx), storage.listActionItems(), storage.getLeadState()])
+    const openItems = items.filter((i) => i.status === 'open')
+    const unknown: string[] = []
+    const now = Date.now()
+    const entries = parsed.data.order.flatMap((e): TodayEntry[] => {
+      if (!e.chat?.trim() === !e.item?.trim()) { unknown.push('a chat or an item (exactly one) per entry'); return [] }
+      const why = e.why || 'You asked.'
+      if (e.item) {
+        const item = orderItem(openItems, e.item, now)
+        if (typeof item === 'string') { unknown.push(item); return [] }
+        return [{ text: clip(item.text, 300), why, itemId: item.id }]
+      }
+      const s = matchChat(chats, e.chat!)
+      if (!s) { unknown.push(`chat "${e.chat}"`); return [] }
+      return [{ text: clip(s.title, 300), why, sessionId: s.id }]
+    })
+    if (unknown.length) return { text: `Order not changed — no match for ${unknown.join(', ')}.`, isError: true }
+    const dupes = duplicatesNote(entries)
+    if (dupes) return { text: `Order not changed — ${dupes}.`, isError: true }
+    const view = resolveToday(state.today, items, chats, scheduleOf(state), now)
+    let stale = false
+    await storage.updateLeadState((s) => {
+      stale = (s.today?.setAt ?? null) !== view.setAt
+      if (!stale) s.today = nextTodayState(view, entries, now, { keepSkipped: true })
+    })
+    if (stale) return { text: `Order not changed — ${STALE_ORDER}`, isError: true }
+    return { text: `Today's order is now: ${entries.map((e, i) => `${i + 1}. ${e.text}`).join(' ')}` }
+  },
+}
+
 const PostBriefArgs = z.object({
   headline: z.string().trim().min(1).max(200),
-  top3: z.array(z.object({ text: z.string().trim().min(1).max(300), why: z.string().trim().max(300), chat: z.string().optional(), item: z.string().optional() })).max(3),
+  order: z.array(z.object({ text: z.string().trim().min(1).max(300), why: z.string().trim().max(300), chat: z.string().optional(), item: z.string().optional() })).max(MAX_TODAY_ENTRIES),
+  stalled: z.array(z.object({ item: z.string().trim().min(1), suggestion: StalledSuggestionSchema, why: z.string().trim().min(1).max(300) })).max(20).optional(),
   waiting_on_you: z.array(z.object({ chat: z.string().trim().min(1), question: z.string().trim().min(1).max(400) })).max(8).optional(),
   focus_check: z.object({
     verdict: z.enum(['on_plan', 'shifted', 'mixed']),
@@ -1083,18 +1163,31 @@ const postBrief: ToolDef = {
     type: 'object',
     properties: {
       headline: { type: 'string', description: 'One line: the gist of the day.' },
-      top3: {
+      order: {
         type: 'array',
-        description: 'Up to 3 things for today, most important first.',
+        description: `Today's order: up to ${MAX_TODAY_ENTRIES} things, most important first — the user does #1 first. Each is one action item or one open chat.`,
         items: {
           type: 'object',
           properties: {
             text: { type: 'string' },
-            why: { type: 'string', description: 'One line: why this, ranked against Focus.' },
-            chat: { type: 'string', description: 'The chat [id] it continues, if any.' },
-            item: { type: 'string', description: 'The action item [id] it is, if any.' },
+            why: { type: 'string', description: 'One line: why this, and why at this place.' },
+            chat: { type: 'string', description: 'The open chat [id] it is (or item).' },
+            item: { type: 'string', description: 'The action item [id] it is (or chat).' },
           },
           required: ['text', 'why'],
+        },
+      },
+      stalled: {
+        type: 'array',
+        description: 'Every item listed under "Stalled", with what to do about it.',
+        items: {
+          type: 'object',
+          properties: {
+            item: { type: 'string', description: 'Action item [id].' },
+            suggestion: { type: 'string', enum: ['push', 'snooze', 'unblock', 'drop'] },
+            why: { type: 'string', description: 'One direct line.' },
+          },
+          required: ['item', 'suggestion', 'why'],
         },
       },
       waiting_on_you: {
@@ -1149,7 +1242,7 @@ const postBrief: ToolDef = {
         },
       },
     },
-    required: ['headline', 'top3', 'focus_check'],
+    required: ['headline', 'order', 'focus_check'],
   }),
   async run(ctx, raw) {
     const parsed = parseArgs(PostBriefArgs, raw)
@@ -1175,12 +1268,20 @@ const postBrief: ToolDef = {
     }
 
     const openItems = items.filter((i) => i.status === 'open')
-    const top3 = a.top3.map((t) => {
+    const order = a.order.flatMap((t) => {
+      if (!t.chat?.trim() === !t.item?.trim()) { unknown.push(`a chat or an item (exactly one) for "${t.text}"`); return [] }
       const s = t.chat ? chat(t.chat) : null
       if (t.chat && !s) unknown.push(`chat "${t.chat}"`)
-      const item = t.item ? matchById(openItems, t.item) : null
-      if (t.item && !item) unknown.push(`item "${t.item}"`)
-      return { text: t.text, why: t.why, ...(s ? { sessionId: s.id } : {}), ...(item ? { itemId: item.id } : {}) }
+      const found = t.item ? orderItem(openItems, t.item, now) : null
+      if (typeof found === 'string') unknown.push(found)
+      const item = typeof found === 'string' ? null : found
+      return [{ text: t.text, why: t.why, ...(s ? { sessionId: s.id } : {}), ...(item ? { itemId: item.id } : {}) }]
+    })
+    const stalled = (a.stalled ?? []).flatMap((st) => {
+      const item = matchById(openItems, st.item)
+      if (!item) { unknown.push(`item "${st.item}"`); return [] }
+      const briefDays = quietDays(state.itemBriefs?.[item.id], item, localDay(now), promptAt)
+      return [{ itemId: item.id, text: item.text, projectName: projectName(item.projectId), briefDays, suggestion: st.suggestion, why: st.why }]
     })
     const waiting = (a.waiting_on_you ?? []).flatMap((w) => {
       const s = chat(w.chat)
@@ -1215,12 +1316,32 @@ const postBrief: ToolDef = {
     if (unknown.length) {
       return { text: `Not posted — no match for ${unknown.join(', ')}. Use [id]s from the digest (list_open_chats / list_action_items) and project names, then call post_brief again.`, isError: true }
     }
+    const dupes = duplicatesNote(order)
+    if (dupes) return { text: `Not posted — in \`order\`, ${dupes}.`, isError: true }
+
+    // Every stalled item gets a verdict: refused once per run, then filled in
+    // by code, so a brief never fails (or loops) over it.
+    const covered = new Set(stalled.map((s) => s.itemId))
+    const missing = stalledItems(openItems, state.itemBriefs, promptAt, now).filter(({ item }) => !covered.has(item.id))
+    if (missing.length) {
+      if (!(state.stalledRefusedAt && state.stalledRefusedAt >= promptAt)) {
+        await storage.updateLeadState((s) => { s.stalledRefusedAt = now })
+        return {
+          text: `Not posted — these stalled items need a \`stalled\` entry (push, snooze, unblock or drop, with why): ${missing.map(({ item }) => `[${shortId(item.id)}] "${item.text}"`).join(', ')}. Add them and call post_brief again.`,
+          isError: true,
+        }
+      }
+      for (const { item, days } of missing) {
+        stalled.push({ itemId: item.id, text: item.text, projectName: projectName(item.projectId), briefDays: days, suggestion: 'push', why: `Quiet for ${days} brief days with no progress.` })
+      }
+    }
 
     const brief: Brief = {
       at: now,
       since: state.lastBriefAt ?? now - 86_400_000,
       headline: a.headline,
-      top3,
+      order,
+      ...(stalled.length ? { stalled } : {}),
       waiting,
       focusCheck: { verdict: a.focus_check.verdict, note: a.focus_check.note, ...(a.focus_check.question ? { question: a.focus_check.question } : {}), suggestions },
       done,
@@ -1234,6 +1355,12 @@ const postBrief: ToolDef = {
       activity: activityRows(chats.map((s) => ({ ...digestChat(s, now), projectName: projectName(s.projectId) }))),
     }
     sessionManager.appendCard(ctx.session.id, `Daily brief: ${a.headline}`, { kind: 'brief', brief })
+    // The brief sets today's order and counts the day for every open item.
+    const view = resolveToday(state.today, items, chats, scheduleOf(state), now)
+    await storage.updateLeadState((s) => {
+      s.itemBriefs = countBriefDay(s.itemBriefs, items, promptAt, now)
+      s.today = nextTodayState(view, order, now, { keepSkipped: false })
+    })
     return { text: 'Brief posted. Now save_memo, then reply in 1–3 plain sentences.' }
   },
 }
@@ -1255,6 +1382,7 @@ const TOOLS: ToolDef[] = [
   listIdeas,
   runIdea,
   postBrief,
+  setTodayOrder,
 ]
 
 export class AgentToolService {

@@ -146,6 +146,21 @@ export const ReplyUsageSchema = z.object({
   outputTokens: z.number().int().nonnegative(),
 })
 
+/** Today's order holds at most this many things. */
+export const MAX_TODAY_ENTRIES = 5
+/** An item that sat through this many brief days without moving is stalled. */
+export const STALL_BRIEF_DAYS = 3
+
+/** One thing to do today: an open action item or an open chat. */
+export const TodayEntrySchema = z.object({
+  text: z.string().max(300),
+  why: z.string().max(300),
+  sessionId: z.string().uuid().optional(),
+  itemId: z.string().uuid().optional(),
+})
+
+export const StalledSuggestionSchema = z.enum(['push', 'snooze', 'unblock', 'drop'])
+
 /**
  * The lead's daily brief, posted to its thread by the post_brief tool
  * (metadata.kind 'brief'). The lead writes the judgment; code fills in the
@@ -156,13 +171,19 @@ export const BriefSchema = z.object({
   /** Git and closed chats were reported since this time. */
   since: z.number().int().nonnegative(),
   headline: z.string().max(200),
-  top3: z.array(z.object({
-    text: z.string().max(300),
+  /** Today's order, most important first (each entry an item or a chat). */
+  order: z.array(TodayEntrySchema).max(MAX_TODAY_ENTRIES).optional(),
+  /** Briefs from before the order: the top three. */
+  top3: z.array(TodayEntrySchema).max(3).optional(),
+  /** Items that sat through STALL_BRIEF_DAYS briefs without moving, with what to do. */
+  stalled: z.array(z.object({
+    itemId: z.string().uuid(),
+    text: z.string(),
+    projectName: z.string(),
+    briefDays: z.number().int().positive(),
+    suggestion: StalledSuggestionSchema,
     why: z.string().max(300),
-    sessionId: z.string().uuid().optional(),
-    /** The open action item it is, if any. */
-    itemId: z.string().uuid().optional(),
-  })).max(3),
+  })).max(20).optional(),
   /** Items the lead updated during this run (its 'updated' cards), each undoable. */
   updates: z.array(z.object({
     messageId: z.string().uuid(),
@@ -412,9 +433,39 @@ export const BriefScheduleSchema = z.object({
   enabled: z.boolean(),
   hour: z.number().int().min(0).max(23),
   weekdaysOnly: z.boolean(),
+  /**
+   * When today's #1 is due (local hour). The day starts when the brief runs,
+   * so the brief hour doubles as the day's start. Absent = DEFAULT_CUTOFF_HOUR.
+   */
+  cutoffHour: z.number().int().min(1).max(23).optional(),
 })
 
 export const DEFAULT_BRIEF_SCHEDULE = { enabled: true, hour: 9, weekdaysOnly: false } as const
+export const DEFAULT_CUTOFF_HOUR = 18
+
+const LocalDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+
+/** Today's order as the brief set it, plus what you cleared and skipped since. */
+export const TodayStateSchema = z.object({
+  /** The local day the order is for. */
+  date: LocalDaySchema,
+  /** When the order was set — a chat you replied in after this counts as cleared. */
+  setAt: z.number().int().positive(),
+  order: z.array(TodayEntrySchema).max(MAX_TODAY_ENTRIES),
+  /** Entries cleared earlier today, kept when a re-run replaces the order. */
+  cleared: z.array(TodayEntrySchema).max(20),
+  /** Why you moved something down — read by the next brief. */
+  skipped: z.array(z.object({ text: z.string().max(300), reason: z.string().max(500), at: z.number().int().positive() })).max(20),
+})
+
+/** How long an open item has sat through briefs without moving. */
+export const ItemBriefsSchema = z.object({
+  /** Brief days in a row it was open and didn't move (one per day, however many runs). */
+  days: z.number().int().positive(),
+  lastDay: LocalDaySchema,
+  /** When it was last counted — an item updated after this moved. */
+  lastAt: z.number().int().positive(),
+})
 
 /** The lead's state (data/lead-state.json). */
 export const LeadStateSchema = z.object({
@@ -436,11 +487,27 @@ export const LeadStateSchema = z.object({
   /** When the last brief run ended (posted or not) — its write tells clients the run is over. */
   lastRunEndedAt: z.number().int().positive().optional(),
   schedule: BriefScheduleSchema.optional(),
+  /** Per open item [id]: how many brief days it sat through without moving. */
+  itemBriefs: z.record(z.string(), ItemBriefsSchema).optional(),
+  today: TodayStateSchema.optional(),
+  /** When post_brief last refused a brief for leaving out a stalled item (it refuses once per run). */
+  stalledRefusedAt: z.number().int().positive().optional(),
 })
 
 export const PutFocusRequestSchema = z.object({ focus: FocusListSchema })
 
 export const PutBriefScheduleRequestSchema = z.object({ schedule: BriefScheduleSchema })
+
+/**
+ * Reorder today's open entries (each by its item or chat id). `moved` and
+ * `reason`: what you moved down and why — read by the next brief (a reason
+ * without `moved` is ignored).
+ */
+export const PutTodayOrderRequestSchema = z.object({
+  order: z.array(z.string().uuid()).max(MAX_TODAY_ENTRIES),
+  moved: z.string().uuid().optional(),
+  reason: z.string().trim().max(500).optional(),
+})
 
 /** GET /api/lead */
 export const LeadStatusSchema = z.object({
@@ -743,6 +810,10 @@ export type LeadState = z.infer<typeof LeadStateSchema>
 export type LeadStatus = z.infer<typeof LeadStatusSchema>
 export type Brief = z.infer<typeof BriefSchema>
 export type BriefSchedule = z.infer<typeof BriefScheduleSchema>
+export type TodayEntry = z.infer<typeof TodayEntrySchema>
+export type TodayState = z.infer<typeof TodayStateSchema>
+export type ItemBriefs = z.infer<typeof ItemBriefsSchema>
+export type StalledSuggestion = z.infer<typeof StalledSuggestionSchema>
 export type ClosedChat = z.infer<typeof ClosedChatSchema>
 export type WSClientMessage = z.infer<typeof WSClientMessageSchema>
 export type WSServerMessage = z.infer<typeof WSServerMessageSchema>

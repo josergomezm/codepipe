@@ -1044,12 +1044,19 @@ export function saveFocus(focus: FocusItem[]): Promise<{ focus: FocusItem[] }> {
   })
 }
 
+/** One thing to do today: an action item or a chat (server: TodayEntrySchema). */
+export interface TodayEntry { text: string; why: string; sessionId?: string; itemId?: string }
+
 /** The lead's daily brief (server: BriefSchema). */
 export interface Brief {
   at: number
   since: number
   headline: string
-  top3: { text: string; why: string; sessionId?: string; itemId?: string }[]
+  /** Today's order, #1 first (briefs from before it have top3 instead). */
+  order?: TodayEntry[]
+  top3?: TodayEntry[]
+  /** Items quiet for several briefs, with the lead's verdict. */
+  stalled?: { itemId: string; text: string; projectName: string; briefDays: number; suggestion: 'push' | 'snooze' | 'unblock' | 'drop'; why: string }[]
   /** Items the lead updated in this run — its 'updated' cards, each undoable. */
   updates?: { messageId: string; itemId: string; text: string; change: string }[]
   waiting: { sessionId: string; title: string; projectName: string; question: string }[]
