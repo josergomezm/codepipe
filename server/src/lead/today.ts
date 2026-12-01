@@ -238,7 +238,7 @@ export function markChatDone(today: TodayState, view: TodayView, sessionId: stri
   return { ...today, chatsDone: { ...today.chatsDone, [sessionId]: now } }
 }
 
-export const STALE_ORDER ="Today's order changed meanwhile: reload it and try again."
+export const STALE_ORDER = "Today's order changed meanwhile: reload it and try again."
 
 /** Refs that appear more than once in an order (each thing goes in once). */
 export function duplicateRefs(order: TodayEntry[]): string[] {

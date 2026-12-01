@@ -135,13 +135,28 @@ async function skip(why: string) {
   reason.value = ''
 }
 
-/** A decision closes by answering it, on its card — a plain Done would leave the team no answer. */
+/**
+ * Done is for a chat, or an item known not to be a decision: a decision
+ * closes by answering it, on its card — a plain Done would leave the team no
+ * answer. (An item not loaded yet gets no Done until it is.)
+ */
 const isDecision = computed(() => item.value?.kind === 'decision')
+const canMarkDone = computed(() => !!current.value?.sessionId || (!!item.value && !isDecision.value))
+
+/** Done asks once more before it clears #1 (a chat's Done has no undo). */
+const confirmingDone = ref(false)
+// A new #1 starts with nothing half-asked.
+watch(() => (current.value ? refOf(current.value) : null), () => {
+  confirmingDone.value = false
+  skipping.value = false
+  reason.value = ''
+})
 
 /** #1 is done: an item is resolved (with an undo, in case of a mis-tap); a chat is marked done on the order. */
 async function markDone() {
   const entry = current.value
-  if (!entry || busy.value) return
+  if (!entry || busy.value || !canMarkDone.value) return
+  confirmingDone.value = false
   busy.value = true
   note.value = null
   if (entry.itemId) {
@@ -280,13 +295,20 @@ const card = 'rounded-2xl border bg-white dark:bg-gray-900'
             Open in Action items
           </router-link>
 
-          <!-- Done, or skip (with why) -->
+          <!-- Done, or skip (with why) — each asks before it moves #1 -->
           <div class="flex flex-col gap-2 border-t border-gray-100 pt-3 dark:border-gray-800">
-            <div v-if="!skipping" class="flex items-center gap-3">
+            <div v-if="confirmingDone" class="flex flex-wrap items-center gap-2" role="group" aria-label="Confirm done">
+              <p class="min-w-0 flex-1 text-sm font-medium text-gray-800 dark:text-gray-200">Mark #1 done?</p>
+              <button type="button" :disabled="busy"
+                class="rounded-lg bg-green-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-60 dark:bg-green-500 dark:text-gray-950 dark:hover:bg-green-400"
+                @click="markDone">Yes, it's done</button>
+              <button type="button" class="px-1 text-xs text-gray-500 hover:underline dark:text-gray-400" @click="confirmingDone = false">Cancel</button>
+            </div>
+            <div v-else-if="!skipping" class="flex items-center gap-3">
               <p v-if="isDecision" class="text-xs text-gray-500 dark:text-gray-400">Answer it above to clear #1.</p>
-              <button v-else type="button" :disabled="busy"
+              <button v-else-if="canMarkDone" type="button" :disabled="busy"
                 class="flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-2 text-sm font-semibold text-white hover:bg-green-700 disabled:opacity-60 dark:bg-green-500 dark:text-gray-950 dark:hover:bg-green-400"
-                @click="markDone">
+                @click="confirmingDone = true">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4" aria-hidden="true"><path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z" clip-rule="evenodd" /></svg>
                 Done
               </button>
@@ -297,16 +319,20 @@ const card = 'rounded-2xl border bg-white dark:bg-gray-900'
             </div>
             <form v-else class="flex flex-col gap-2" @submit.prevent="skip(reason)">
               <label for="skip-reason" class="text-xs font-medium text-gray-700 dark:text-gray-300">Why later? {{ persona?.name ?? 'Your lead' }} reads this at the next brief.</label>
+              <!-- A quick reason fills the box; "Skip #1" is what moves it. -->
               <div class="flex flex-wrap gap-1.5">
-                <button v-for="r in QUICK_REASONS" :key="r" type="button" :disabled="busy"
-                  class="rounded-full border border-gray-200 px-2.5 py-1 text-xs text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
-                  @click="skip(r)">{{ r }}</button>
+                <button v-for="r in QUICK_REASONS" :key="r" type="button" :disabled="busy" :aria-pressed="reason === r"
+                  class="rounded-full border px-2.5 py-1 text-xs disabled:opacity-50"
+                  :class="reason === r
+                    ? 'border-violet-400 bg-violet-50 text-violet-800 dark:border-violet-500 dark:bg-violet-900/30 dark:text-violet-200'
+                    : 'border-gray-200 text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800'"
+                  @click="reason = r">{{ r }}</button>
               </div>
               <div class="flex gap-2">
                 <input id="skip-reason" v-model="reason" maxlength="500" placeholder="Or say why…"
                   class="min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm text-gray-800 focus:border-violet-400 focus:outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">
-                <button type="submit" :disabled="busy" class="rounded-lg bg-gray-800 px-3 py-1.5 text-xs font-medium text-white hover:bg-gray-900 disabled:opacity-50 dark:bg-gray-200 dark:text-gray-900 dark:hover:bg-white">Skip</button>
-                <button type="button" class="px-1 text-xs text-gray-500 hover:underline dark:text-gray-400" @click="skipping = false">Cancel</button>
+                <button type="submit" :disabled="busy" class="shrink-0 rounded-lg bg-gray-800 px-3 py-1.5 text-xs font-medium text-white hover:bg-gray-900 disabled:opacity-50 dark:bg-gray-200 dark:text-gray-900 dark:hover:bg-white">Skip #1</button>
+                <button type="button" class="px-1 text-xs text-gray-500 hover:underline dark:text-gray-400" @click="skipping = false; reason = ''">Cancel</button>
               </div>
             </form>
           </div>
