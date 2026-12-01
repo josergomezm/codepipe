@@ -1019,6 +1019,41 @@ export interface LeadStatus {
   schedule: BriefSchedule
   /** A brief is being written right now. */
   briefRunning: boolean
+  /** Phone nudges, and your image per stage (file names; see nudgeImageUrl). */
+  nudges: NudgeSettings
+}
+
+/** The nudge stages: the countdown's tones (calm is the brief itself). */
+export type NudgeStage = 'calm' | 'warn' | 'urgent' | 'late'
+
+export interface NudgeSettings {
+  off: boolean
+  images: Partial<Record<NudgeStage, string>>
+}
+
+export function nudgeImageUrl(file: string): string {
+  return `/api/lead/nudge-images/${file}`
+}
+
+/** Phone nudges on or off. */
+export function setNudgesOff(off: boolean): Promise<NudgeSettings> {
+  return request<NudgeSettings>('/api/lead/nudges', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ off }),
+  })
+}
+
+/** Your image for a stage (replaces the last). */
+export function uploadNudgeImage(stage: NudgeStage, file: File): Promise<NudgeSettings> {
+  const body = new FormData()
+  body.append('file', file)
+  return request<NudgeSettings>(`/api/lead/nudges/images/${stage}`, { method: 'POST', body })
+}
+
+/** Back to the lead's avatar for a stage. */
+export function removeNudgeImage(stage: NudgeStage): Promise<NudgeSettings> {
+  return request<NudgeSettings>(`/api/lead/nudges/images/${stage}`, { method: 'DELETE' })
 }
 
 /** "Brief me now": started (it lands in the lead's thread) or why not. */

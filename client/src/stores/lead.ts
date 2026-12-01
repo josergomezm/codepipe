@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import * as api from '@/api/client'
-import type { BriefSchedule, FocusItem, LeadStatus, TodayView } from '@/api/client'
+import type { BriefSchedule, FocusItem, LeadStatus, NudgeSettings, NudgeStage, TodayView } from '@/api/client'
 import { useSessionsStore } from '@/stores/sessions'
 
 /**
@@ -62,6 +62,25 @@ export const useLeadStore = defineStore('lead', () => {
     await Promise.all([fetchStatus(), fetchToday()])
   }
 
+  // ----- Nudges -----
+
+  /** Your image for a stage, as a URL — null means the lead's avatar. */
+  function stageImage(stage: NudgeStage): string | null {
+    const file = status.value?.nudges.images[stage]
+    return file ? api.nudgeImageUrl(file) : null
+  }
+
+  /** Save a nudge setting and keep the answer (the server's copy of the settings). */
+  async function saveNudges(change: () => Promise<NudgeSettings>): Promise<string | null> {
+    try {
+      const nudges = await change()
+      if (status.value) status.value = { ...status.value, nudges }
+      return null
+    } catch (e) {
+      return e instanceof Error ? e.message : 'Could not save'
+    }
+  }
+
   // ----- Today's order -----
 
   const today = ref<TodayView | null>(null)
@@ -118,5 +137,6 @@ export const useLeadStore = defineStore('lead', () => {
   return {
     status, focus, unread, unreadLabel, fetchStatus, saveFocus, runBrief, saveSchedule,
     today, current, todayTotal, fetchToday, chatsChanged, reorderToday,
+    stageImage, saveNudges,
   }
 })

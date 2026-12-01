@@ -1,5 +1,6 @@
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
 import { useNow } from '@/composables/useNow'
+import type { NudgeStage } from '@/api/client'
 
 /**
  * Where today's #1 stands against its cutoff: the time left (or how late),
@@ -8,7 +9,7 @@ import { useNow } from '@/composables/useNow'
  * when it changes. The server's phone nudges use the same thresholds
  * (server/src/lead/nudges.ts, stageAt) — change both together.
  */
-export type CountdownTone = 'calm' | 'warn' | 'urgent' | 'late'
+export type CountdownTone = NudgeStage
 
 const HOUR = 3_600_000
 /** A full ring when we don't know when the order was set: a working day. */

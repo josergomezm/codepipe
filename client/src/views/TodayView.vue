@@ -10,6 +10,7 @@ import ActionItemCard from '@/components/ActionItemCard.vue'
 import LeadThread from '@/components/briefing/LeadThread.vue'
 import CountdownRing from '@/components/briefing/CountdownRing.vue'
 import { useNow } from '@/composables/useNow'
+import { useCountdown } from '@/composables/useCountdown'
 
 /**
  * Today: the lead's order, one thing at a time. #1 fills the card (answer
@@ -29,6 +30,14 @@ const today = computed(() => lead.today)
 const current = computed(() => lead.current)
 const queue = computed(() => today.value?.open.slice(1) ?? [])
 const refOf = (e: TodayEntry) => e.itemId ?? e.sessionId ?? ''
+
+/** Your image for the stage #1 is at, if you set one (Nudges, in the lead's toolbar). */
+const countdown = useCountdown(() => ({
+  cutoffAt: today.value?.cutoffAt ?? null,
+  startAt: today.value?.setAt ?? null,
+  carried: !!today.value?.carried,
+}))
+const heroImage = computed(() => lead.stageImage(countdown.value.tone))
 
 const item = computed(() => (current.value?.itemId ? team.actions.find((a) => a.id === current.value!.itemId) ?? null : null))
 const chat = computed(() => (current.value?.sessionId ? sessions.sessions.find((s) => s.id === current.value!.sessionId) ?? null : null))
@@ -189,6 +198,7 @@ const card = 'rounded-2xl border bg-white dark:bg-gray-900'
 
         <!-- #1 -->
         <article v-if="current" :class="card" class="flex flex-col gap-3 border-amber-300 p-4 dark:border-amber-700/70" aria-label="Up now">
+          <img v-if="heroImage" :src="heroImage" alt="" class="aspect-[2/1] w-full rounded-xl object-cover">
           <div class="flex items-center gap-4">
             <CountdownRing :cutoff-at="today?.cutoffAt ?? null" :start-at="today?.setAt ?? null" :carried="today?.carried" />
             <div class="min-w-0 flex-1">

@@ -10,19 +10,17 @@
  * with the brief, while #1 is still the one it was written for; else the
  * item itself. A stage is sent once per #1 (`date:#1:stage`, persisted),
  * so a restart never repeats it and clearing #1 starts over for #2.
- * Nothing goes out on a day off, before today's brief, for an order left
- * over from an earlier day, or while "In 30 min" holds them — after which
- * the current stage goes out again.
+ * Nothing goes out when you've turned nudges off, on a day off, before
+ * today's brief, for an order left over from an earlier day, or while
+ * "In 30 min" holds them — after which the current stage goes out again.
  */
 import type { IStorageLayer } from '../storage.js'
-import type { ActionItem, Persona, TodayEntry } from '../schemas.js'
+import type { ActionItem, NudgeStage, Persona, TodayEntry } from '../schemas.js'
 import type { PushPayload } from '../push.js'
 import { log } from '../logger.js'
 import { localDay } from '../dates.js'
 import { dueItems } from '../due-reminders.js'
 import { entryRef, type TodayView } from './today.js'
-
-export type NudgeStage = 'calm' | 'warn' | 'urgent' | 'late'
 
 const HOUR = 3_600_000
 /** How often to check whether a stage is due. */
@@ -52,6 +50,8 @@ export function buildNudge(
   dueCount: number,
   /** The lead's own line for this stage (from the brief), else the item itself. */
   line?: string,
+  /** Your image for this stage (a file in data/nudge-images): the large picture. */
+  image?: string,
 ): PushPayload {
   const title =
     stage === 'late' ? `${lead.name}: #1 is ${duration(now - cutoffAt)} late`
@@ -65,6 +65,7 @@ export function buildNudge(
     tag: 'lead-nudge',
     url: '/today',
     ...(lead.avatar ? { icon: `/api/avatars/${lead.avatar}` } : {}),
+    ...(image ? { image: `/api/lead/nudge-images/${image}` } : {}),
     actions: [
       { action: 'now', title: 'Do it now' },
       { action: 'later', title: 'In 30 min' },
@@ -118,7 +119,7 @@ export class LeadNudgeService {
     try {
       const now = this.now()
       const state = await this.deps.storage.getLeadState()
-      if (state.nudgesHeldUntil && state.nudgesHeldUntil > now) return null
+      if (state.nudgesOff || (state.nudgesHeldUntil && state.nudgesHeldUntil > now)) return null
       const view = await this.deps.today(now)
       const current = view.open[0]
       // Only today's own order, on a working day.
@@ -134,7 +135,7 @@ export class LeadNudgeService {
       await this.deps.storage.updateLeadState((s) => { s.nudgeSent = key })
       const lines = state.today?.nudgeLines
       const line = lines && lines.ref === entryRef(current) ? lines[stage] : undefined
-      await this.deps.push.sendToAll(buildNudge(stage, lead, current, view.cutoffAt, now, due.length, line))
+      await this.deps.push.sendToAll(buildNudge(stage, lead, current, view.cutoffAt, now, due.length, line, state.nudgeImages?.[stage]))
       log.info('lead', `Sent the ${stage} nudge for today's #1`)
       return stage
     } catch (err) {

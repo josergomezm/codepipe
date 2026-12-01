@@ -1,17 +1,12 @@
 import { Router } from 'express'
-import multer from 'multer'
-import path from 'path'
-import { randomUUID } from 'crypto'
-import { mkdir, unlink } from 'fs/promises'
-import { existsSync } from 'fs'
 
 import type { IStorageLayer } from '../storage.js'
 import { PersonaBodySchema, UpdatePersonaRequestSchema } from '../schemas.js'
 import { cleanProviderOverrides } from '../provider-settings.js'
 import { log } from '../logger.js'
+import { imageUpload, imageUploadErrors, removeImage } from '../image-upload.js'
 
 /** Avatar uploads: images only, small. */
-const AVATAR_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp'])
 const MAX_AVATAR_SIZE = 2 * 1024 * 1024
 
 /**
@@ -21,27 +16,7 @@ const MAX_AVATAR_SIZE = 2 * 1024 * 1024
 export function createPersonaRoutes(storage: IStorageLayer, avatarsDir: string): Router {
   const router = Router()
 
-  const upload = multer({
-    storage: multer.diskStorage({
-      destination: async (_req, _file, cb) => {
-        try {
-          await mkdir(avatarsDir, { recursive: true })
-          cb(null, avatarsDir)
-        } catch (err) {
-          cb(err as Error, avatarsDir)
-        }
-      },
-      filename: (_req, file, cb) => {
-        const ext = path.extname(file.originalname) || '.png'
-        cb(null, `${randomUUID()}${ext}`)
-      },
-    }),
-    limits: { fileSize: MAX_AVATAR_SIZE },
-    fileFilter: (_req, file, cb) => {
-      if (AVATAR_MIME_TYPES.has(file.mimetype)) cb(null, true)
-      else cb(new Error(`Unsupported avatar type: ${file.mimetype}`))
-    },
-  })
+  const upload = imageUpload(avatarsDir, MAX_AVATAR_SIZE)
 
   // GET /api/personas — the team roster
   router.get('/', async (_req, res) => {
@@ -115,10 +90,7 @@ export function createPersonaRoutes(storage: IStorageLayer, avatarsDir: string):
       const personas = await storage.listPersonas()
       const persona = personas.find((p) => p.id === req.params.id)
       await storage.removePersona(req.params.id)
-      if (persona?.avatar) {
-        const file = path.join(avatarsDir, path.basename(persona.avatar))
-        if (existsSync(file)) await unlink(file).catch(() => {})
-      }
+      await removeImage(avatarsDir, persona?.avatar)
       res.json({ ok: true })
     } catch (err) {
       log.error('api', `Failed to delete persona ${req.params.id}`, err)
@@ -137,16 +109,13 @@ export function createPersonaRoutes(storage: IStorageLayer, avatarsDir: string):
       const personas = await storage.listPersonas()
       const existing = personas.find((p) => p.id === req.params.id)
       if (!existing) {
-        await unlink(req.file.path).catch(() => {})
+        await removeImage(avatarsDir, req.file.filename)
         res.status(404).json({ error: 'Persona not found' })
         return
       }
 
       // Replace: delete the previous avatar file if there was one.
-      if (existing.avatar) {
-        const old = path.join(avatarsDir, path.basename(existing.avatar))
-        if (existsSync(old)) await unlink(old).catch(() => {})
-      }
+      await removeImage(avatarsDir, existing.avatar)
 
       const persona = await storage.updatePersona(String(req.params.id), {
         avatar: req.file.filename,
@@ -158,23 +127,7 @@ export function createPersonaRoutes(storage: IStorageLayer, avatarsDir: string):
     }
   })
 
-  // Multer error handling
-  router.use((err: Error, _req: unknown, res: { status: (code: number) => { json: (body: unknown) => void } }, _next: unknown) => {
-    if (err instanceof multer.MulterError) {
-      if (err.code === 'LIMIT_FILE_SIZE') {
-        res.status(413).json({ error: `Avatar too large. Maximum size is ${MAX_AVATAR_SIZE / 1024 / 1024}MB` })
-        return
-      }
-      res.status(400).json({ error: err.message })
-      return
-    }
-    if (err.message?.startsWith('Unsupported avatar type')) {
-      res.status(415).json({ error: err.message })
-      return
-    }
-    log.error('api', 'Avatar upload error', err)
-    res.status(500).json({ error: 'Avatar upload failed' })
-  })
+  router.use(imageUploadErrors('Avatar', MAX_AVATAR_SIZE))
 
   return router
 }

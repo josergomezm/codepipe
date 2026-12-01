@@ -12,6 +12,7 @@ import MessageList from '@/components/MessageList.vue'
 import ChatInput from '@/components/ChatInput.vue'
 import SheetModal from '@/components/SheetModal.vue'
 import FocusList from '@/components/briefing/FocusList.vue'
+import NudgeSettings from '@/components/briefing/NudgeSettings.vue'
 
 /**
  * The lead's thread: a real chat with your team lead, at the workspace
@@ -137,7 +138,7 @@ async function briefNow() {
 
 // ----- Focus and Sources sheets -----
 
-const modal = ref<'focus' | 'sources' | null>(null)
+const modal = ref<'focus' | 'sources' | 'nudges' | null>(null)
 const focus = computed({
   get: () => leadStore.focus,
   set: (next) => void leadStore.saveFocus(next),
@@ -186,6 +187,10 @@ const ENDED: Record<string, string> = { waiting_on_you: 'Your turn', pending_act
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" class="h-3.5 w-3.5 text-violet-500 dark:text-violet-400"><path fill-rule="evenodd" d="M8 15A7 7 0 1 0 8 1a7 7 0 0 0 0 14Zm0-2.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9ZM8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z" clip-rule="evenodd" /></svg>
         Focus · {{ focus.length }}
       </button>
+      <button class="flex items-center gap-1 rounded-md px-2 py-1 text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800" :title="`How ${lead.name} nudges you`" @click="modal = 'nudges'">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" class="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" aria-hidden="true"><path fill-rule="evenodd" d="M8 1a5 5 0 0 0-5 5v1.586l-.707.707A1 1 0 0 0 3 10h10a1 1 0 0 0 .707-1.707L13 7.586V6a5 5 0 0 0-5-5Zm0 14a2 2 0 0 1-1.732-1h3.464A2 2 0 0 1 8 15Z" clip-rule="evenodd" /></svg>
+        Nudges
+      </button>
       <button class="flex items-center gap-1 rounded-md px-2 py-1 text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800" :title="`What ${lead.name} reads`" @click="showSources">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" class="h-3.5 w-3.5 text-gray-400 dark:text-gray-500"><path d="M1 8.849c0 1 .738 1.851 1.734 1.947L3 10.82v2.429a.75.75 0 0 0 1.28.53l1.82-1.82A3.484 3.484 0 0 1 5.5 10V9A3.5 3.5 0 0 1 9 5.5h4V4.151c0-1-.739-1.851-1.734-1.947a44.539 44.539 0 0 0-8.532 0C1.738 2.3 1 3.151 1 4.151V8.85Z" /><path d="M7 9a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v1a2 2 0 0 1-2 2h-.25v1.25a.75.75 0 0 1-1.28.53L10.69 12H9a2 2 0 0 1-2-2V9Z" /></svg>
         Sources
@@ -218,6 +223,11 @@ const ENDED: Record<string, string> = { waiting_on_you: 'Your turn', pending_act
     <!-- Focus -->
     <SheetModal v-if="modal === 'focus'" title="Focus" subtitle="Your priorities, in order (up to 5). The brief checks your day against these." @close="modal = null">
       <FocusList v-model="focus" :projects="projects.projects" />
+    </SheetModal>
+
+    <!-- Nudges -->
+    <SheetModal v-if="modal === 'nudges'" title="Nudges" :subtitle="`How ${lead.name} pushes you on today's #1`" @close="modal = null">
+      <NudgeSettings :lead="lead" />
     </SheetModal>
 
     <!-- Sources -->

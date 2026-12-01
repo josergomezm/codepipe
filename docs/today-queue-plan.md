@@ -1,6 +1,6 @@
 # Today queue, lead nudges & stage images — plan
 
-Status: **phases 1–4 done**; phases 5–6 planned.
+Status: **phases 1–5 done**; phase 6 planned.
 Updated: 2026-12-01.
 Mockups: the "Lead & Action Items layouts" design canvas (rounds 2 and 3).
 
@@ -215,37 +215,55 @@ choose.
     minutes (`nudgesHeldUntil`) and clears `nudgeSent`, so the same stage comes
     back once the 30 minutes are up.
   - on **Do it now**, or a tap, opens `/today`
-- **Left for phase 5:** the stage image (`image` is already passed through),
-  and a switch to turn nudges off. Until then the browser's notification
-  setting is the switch.
+- Phase 5 added the stage image and the off switch.
 - **Platform limits:**
   - Web Push can't show a live ticking countdown (native apps can). The time
     left is written in when the push is sent.
   - iOS shows neither images nor action buttons. There it's title, text and a
     tap that opens the app.
 
-## Phase 5 — Your images per stage
+## Phase 5 — Your images per stage — done
 
-- **Upload.** Upload, replace and remove one image per stage. Reuse the
-  persona avatar pattern: multer, a data folder, served under
-  `/api/nudges/images/<file>`.
-  - Accept PNG, JPEG, GIF and WebP, up to 5 MB each. Phones download banner
-    images, often over mobile data.
-  - Replacing or removing an image deletes the old file. Removing a stage
-    removes its image.
-  - Each upload gets a new filename, so caches pick it up.
-- **Display.** Images are cropped square for the button and thumbnail, and 2:1
-  for the expanded banner. GIFs animate in the app. On a phone banner, expect
-  the first frame (check on a device).
-- **Upload straight from the phone keyboard (Gboard GIF search).**
-  - Each stage slot gets a paste target as well as the file picker. It's a
-    focusable field that takes `paste` and `drop` events and reads the image
-    from the clipboard data.
-  - When Gboard can't insert into a field, it copies the GIF instead, so a
-    long-press Paste has to work too.
-  - Some keyboards send WebP or MP4 instead of GIF: accept WebP, and explain
-    MP4 in a clear error.
-  - **Test on a real Android phone with Chrome and the installed PWA.**
+- **Four fixed stages, not "up to 6".** The stages are the countdown's tones,
+  so there's nothing to configure but the image. In the app they're named
+  Calm (with the brief), Uneasy (3h left), Panicking (last hour) and Melted
+  (late).
+- **Nudges sheet** (the "Nudges" button in the lead's toolbar,
+  `NudgeSettings`):
+  - a **Phone nudges** switch (`nudgesOff`; the in-app bubble stays either
+    way)
+  - per stage: a preview (the lead's avatar until you set one), **Choose /
+    Replace**, **Remove**, and a paste box
+- **Upload straight from the phone keyboard.** The paste box takes a paste
+  (Ctrl+V, or long-press Paste after Gboard copies a GIF), a drop, or a
+  keyboard inserting the image itself (rich content). A paste never lands in
+  the box: pasted text gets a hint, and pasted web content can't make the
+  browser fetch from another site. An inserted image is
+  read only when it's local (`blob:` / `data:`): the app never fetches another
+  site. A video (some keyboards send MP4) gets "pick the GIF instead".
+  **Test on the phone (Chrome and the installed PWA).**
+- **Storage.**
+  - Images go to `data/nudge-images` through the shared `image-upload.ts`
+    (persona avatars now use it too): PNG, JPEG, GIF or WebP, up to 5 MB.
+  - They're served at `/api/lead/nudge-images/<file>` with a fresh name per
+    upload, so they cache safely.
+  - The file's extension comes from its type, never its uploaded name, and
+    image files (avatars too) are served with `nosniff`, so an upload can't
+    come back as a page.
+  - Replacing or removing an image deletes the old file.
+  - Routes: `PUT /api/lead/nudges {off}`, `POST` and `DELETE
+    /api/lead/nudges/images/:stage`. The settings come back in
+    `GET /api/lead` as `nudges`.
+- **Where they show:**
+  - the Today card, as a 2:1 banner above #1
+  - the lead button: inside the ring, in place of the avatar
+  - the bubble, as a 2:1 picture
+  - the phone banner: the `image` that shows when you expand it
+  
+  GIFs move in the app; phone banners show their first frame.
+- Checked in the app at 375 px: the sheet, and a pasted MP4 refused. No image
+  was uploaded to your real settings; the upload path is covered by server
+  tests.
 
 ## Phase 6 — Light game layer
 

@@ -20,6 +20,7 @@ import { createFilesRoutes } from './routes/files.js'
 import { refreshAttention } from './lead/workspace-digest.js'
 import { LeadService } from './lead/lead-service.js'
 import { LeadNudgeService } from './lead/nudges.js'
+import { IMAGE_STATIC } from './image-upload.js'
 import { createLeadRoutes } from './routes/lead.js'
 import { createUsageRoutes } from './routes/usage.js'
 import { UsageService } from './usage.js'
@@ -151,7 +152,9 @@ app.use('/api/todos', createTodoRoutes(storage, standupService))
 app.use('/api/actions', createActionRoutes(storage, standupService))
 app.use('/api/agent', createAgentRoutes(storage, sessionManager, agentTools))
 app.use('/api/personas', createPersonaRoutes(storage, './data/avatars'))
-app.use('/api/avatars', express.static('./data/avatars', { maxAge: '1d' }))
+app.use('/api/avatars', express.static('./data/avatars', { maxAge: '1d', ...IMAGE_STATIC }))
+// Your image per nudge stage (each upload gets a new name, so caching is safe).
+app.use('/api/lead/nudge-images', express.static(leadService.nudgeImagesDir, { maxAge: '7d', ...IMAGE_STATIC }))
 app.use('/api/standup', createStandupRoutes(standupService, storage))
 app.use('/api/diagnostics', createDiagnosticsRoutes(() => healthCounts()))
 app.use('/api/provider-settings', createProviderSettingsRoutes(providerSettings, storage))

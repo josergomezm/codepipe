@@ -2,7 +2,8 @@
  * Lead nudges: the stage for a cutoff, the banner, and when one goes out.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtemp, rm } from 'fs/promises'
+import { mkdtemp, readdir, rm } from 'fs/promises'
+import { existsSync } from 'fs'
 import { randomUUID } from 'crypto'
 import os from 'os'
 import path from 'path'
@@ -17,6 +18,7 @@ import { LATER_MS, LeadNudgeService, buildNudge, stageAt } from './nudges.js'
 import { LeadService } from './lead-service.js'
 import { SessionManager } from '../session-manager.js'
 import { createLeadRoutes } from '../routes/lead.js'
+import { IMAGE_STATIC } from '../image-upload.js'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -172,6 +174,15 @@ describe('LeadNudgeService', () => {
     expect(sent[2].body).toBe('Answer the deploy question')
   })
 
+  it("shows your image for the stage, and sends nothing when you've turned nudges off", async () => {
+    await storage.updateLeadState((s) => { s.nudgeImages = { warn: 'sweat.gif' } })
+    await service().check()
+    expect(sent[0].image).toBe('/api/lead/nudge-images/sweat.gif')
+    await storage.updateLeadState((s) => { s.nudgesOff = true; s.nudgeSent = undefined })
+    expect(await service().check()).toBeNull()
+    expect(sent).toHaveLength(1)
+  })
+
   it('counts other items due today in the banner', async () => {
     await storage.addActionItem({ projectId: randomUUID(), text: 'File the 1099', dueDate: '2026-11-23' })
     await service().check()
@@ -187,5 +198,60 @@ describe('LeadNudgeService', () => {
     expect(res.status).toBe(200)
     expect(res.body.until).toBe(T + LATER_MS)
     expect((await storage.getLeadState()).nudgesHeldUntil).toBe(T + LATER_MS)
+  })
+
+  describe('settings routes', () => {
+    const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a5a50000000049454e44ae426082', 'hex')
+    let leadService: LeadService
+    const app = () => {
+      const a = express()
+      a.use(express.json())
+      a.use('/api/lead', createLeadRoutes(leadService, service()))
+      return a
+    }
+    beforeEach(() => { leadService = new LeadService(storage, new SessionManager(storage), path.join(dir, 'data')) })
+
+    it('PUT /nudges turns phone nudges off and on; 400 without a boolean', async () => {
+      expect((await request(app()).put('/api/lead/nudges').send({ off: true })).body).toEqual({ off: true, images: {} })
+      expect((await storage.getLeadState()).nudgesOff).toBe(true)
+      expect((await request(app()).put('/api/lead/nudges').send({ off: false })).body.off).toBe(false)
+      expect((await request(app()).put('/api/lead/nudges').send({ off: 'yes' })).status).toBe(400)
+    })
+
+    it('POST /nudges/images/:stage stores an image and replaces the last; DELETE clears it', async () => {
+      const first = await request(app()).post('/api/lead/nudges/images/late').attach('file', PNG, { filename: 'melted.png', contentType: 'image/png' })
+      expect(first.status).toBe(201)
+      const file1 = first.body.images.late as string
+      expect(existsSync(path.join(leadService.nudgeImagesDir, file1))).toBe(true)
+
+      const second = await request(app()).post('/api/lead/nudges/images/late').attach('file', PNG, { filename: 'melted2.png', contentType: 'image/png' })
+      const file2 = second.body.images.late as string
+      expect(file2).not.toBe(file1)
+      expect(existsSync(path.join(leadService.nudgeImagesDir, file1))).toBe(false)
+
+      const cleared = await request(app()).delete('/api/lead/nudges/images/late')
+      expect(cleared.body).toEqual({ off: false, images: {} })
+      expect(existsSync(path.join(leadService.nudgeImagesDir, file2))).toBe(false)
+    })
+
+    it('saves an image under its type, never its uploaded name, and serves it unsniffable', async () => {
+      const res = await request(app()).post('/api/lead/nudges/images/warn').attach('file', PNG, { filename: 'evil.html', contentType: 'image/png' })
+      expect(res.status).toBe(201)
+      expect(res.body.images.warn).toMatch(/^[0-9a-f-]{36}\.png$/)
+      const served = express()
+      served.use('/img', express.static(leadService.nudgeImagesDir, IMAGE_STATIC))
+      const got = await request(served).get(`/img/${res.body.images.warn}`)
+      expect(got.headers['content-type']).toBe('image/png')
+      expect(got.headers['x-content-type-options']).toBe('nosniff')
+    })
+
+    it('refuses an unknown stage (400), a missing file (400) and a non-image (415)', async () => {
+      expect((await request(app()).post('/api/lead/nudges/images/panic').attach('file', PNG, { filename: 'x.png', contentType: 'image/png' })).status).toBe(400)
+      expect((await request(app()).post('/api/lead/nudges/images/warn')).status).toBe(400)
+      expect((await request(app()).post('/api/lead/nudges/images/warn').attach('file', Buffer.from('hi'), { filename: 'x.txt', contentType: 'text/plain' })).status).toBe(415)
+      expect((await request(app()).delete('/api/lead/nudges/images/panic')).status).toBe(400)
+      // The refused upload left no file behind.
+      expect(existsSync(leadService.nudgeImagesDir) ? (await readdir(leadService.nudgeImagesDir)).length : 0).toBe(0)
+    })
   })
 })

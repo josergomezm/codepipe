@@ -37,6 +37,8 @@ const countdown = useCountdown(() => ({
 
 /** Not on Today, nor on the lead's own page: both already show the lead. */
 const onLeadPage = computed(() => route.name === 'today' || (route.name === 'persona' && route.params.personaId === persona.value?.id))
+/** Your image for the stage #1 is at (null: the lead's avatar). */
+const stageImage = computed(() => lead.stageImage(countdown.value.tone))
 const visible = computed(() => !!persona.value && !!current.value && !onLeadPage.value)
 
 // ----- The bubble -----
@@ -151,6 +153,7 @@ const lift = computed(() => (route.name === 'chat' ? 'bottom-24' : 'bottom-5'))
       class="pointer-events-auto mb-2 w-[min(20rem,calc(100vw-7rem))] rounded-2xl rounded-br-md border-2 bg-white p-3 shadow-lg dark:bg-gray-900"
       :class="BUBBLE_TONE[countdown.tone]"
     >
+      <img v-if="stageImage" :src="stageImage" alt="" class="mb-2 aspect-[2/1] w-full rounded-xl object-cover">
       <div class="flex items-baseline gap-2 text-xs">
         <span class="font-semibold text-gray-900 dark:text-gray-100">{{ persona?.name }}</span>
         <span class="ml-auto font-semibold tabular-nums" :class="countdown.tone === 'late' ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-gray-400'">#1 · {{ countdown.label }}</span>
@@ -170,7 +173,8 @@ const lift = computed(() => (route.name === 'chat' ? 'bottom-24' : 'bottom-5'))
       @click="open"
     >
       <CountdownRing small :cutoff-at="today?.cutoffAt ?? null" :start-at="today?.setAt ?? null" :carried="today?.carried">
-        <PersonaAvatar v-if="persona" :persona="persona" />
+        <img v-if="stageImage" :src="stageImage" alt="" class="h-9 w-9 rounded-full object-cover">
+        <PersonaAvatar v-else-if="persona" :persona="persona" />
       </CountdownRing>
       <span
         class="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white px-1 text-[10px] font-bold tabular-nums text-white dark:border-gray-900"

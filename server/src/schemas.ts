@@ -447,6 +447,14 @@ export const MAX_NUDGE_LINE = 110
 
 const LocalDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 
+/** Your image per nudge stage: file names under data/nudge-images. */
+const NudgeImagesSchema = z.object({
+  calm: z.string().optional(),
+  warn: z.string().optional(),
+  urgent: z.string().optional(),
+  late: z.string().optional(),
+})
+
 /** Today's order as the brief set it, plus what you cleared and skipped since. */
 export const TodayStateSchema = z.object({
   /** The local day the order is for. */
@@ -509,11 +517,21 @@ export const LeadStateSchema = z.object({
   nudgeSent: z.string().max(200).optional(),
   /** A banner's "In 30 min": no nudges until then. */
   nudgesHeldUntil: z.number().int().positive().optional(),
+  /** No phone nudges at all (the in-app bubble stays). */
+  nudgesOff: z.boolean().optional(),
+  /** Your image per stage: a file name under data/nudge-images. */
+  nudgeImages: NudgeImagesSchema.optional(),
 })
 
 export const PutFocusRequestSchema = z.object({ focus: FocusListSchema })
 
 export const PutBriefScheduleRequestSchema = z.object({ schedule: BriefScheduleSchema })
+
+/** The nudge stages: the countdown's tones (calm is the brief itself). */
+export const NudgeStageSchema = z.enum(['calm', 'warn', 'urgent', 'late'])
+
+export const PutNudgesRequestSchema = z.object({ off: z.boolean() })
+export type NudgeStage = z.infer<typeof NudgeStageSchema>
 
 /** A message to the lead's thread from outside it (the lead button's sheet). */
 export const LeadMessageRequestSchema = z.object({ text: z.string().trim().min(1).max(20_000) })
@@ -542,6 +560,11 @@ export const LeadStatusSchema = z.object({
   schedule: BriefScheduleSchema,
   /** A brief is being written right now. */
   briefRunning: z.boolean(),
+  /** Phone nudges, and your image per stage (file names served at /api/lead/nudge-images/<file>). */
+  nudges: z.object({
+    off: z.boolean(),
+    images: NudgeImagesSchema,
+  }),
 })
 
 // --- Todos (per-project ideas list) ---

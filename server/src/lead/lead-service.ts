@@ -12,13 +12,14 @@ import path from 'path'
 
 import type { IStorageLayer } from '../storage.js'
 import type { ISessionManager } from '../session-manager.js'
-import { type BriefSchedule, type FocusItem, type LeadState, type LeadStatus, type Persona, type Project, type Session } from '../schemas.js'
+import { type BriefSchedule, type NudgeStage, type FocusItem, type LeadState, type LeadStatus, type Persona, type Project, type Session } from '../schemas.js'
 import { READ_ONLY_SETTINGS } from '../provider-settings.js'
 import { isStandupDue } from '../standup.js'
 import { log } from '../logger.js'
 import { buildWorkspaceDigest, loadUserChats, type DigestSources, type WorkspaceDigest } from './workspace-digest.js'
 import { buildBriefPrompt } from './brief-prompt.js'
 import { reorder, resolveToday, scheduleOf, type TodayView } from './today.js'
+import { removeImage } from '../image-upload.js'
 
 /** A reorder that doesn't match today's open entries (a 400, not a 500). */
 export class TodayOrderError extends Error {}
@@ -63,6 +64,27 @@ export class LeadService {
     private readonly dataDir: string,
   ) {}
 
+  /** Your image per nudge stage lives here (served at /api/lead/nudge-images). */
+  get nudgeImagesDir(): string {
+    return path.resolve(this.dataDir, 'nudge-images')
+  }
+
+  /** Phone nudges on or off (the in-app bubble stays either way). */
+  async setNudgesOff(off: boolean): Promise<void> {
+    await this.storage.updateLeadState((s) => { s.nudgesOff = off || undefined })
+  }
+
+  /** Set (a stored file name) or clear (null) a stage's image; the replaced file is deleted. */
+  async setNudgeImage(stage: NudgeStage, file: string | null): Promise<void> {
+    let old: string | undefined
+    await this.storage.updateLeadState((s) => {
+      old = s.nudgeImages?.[stage]
+      const images = { ...s.nudgeImages, [stage]: file ?? undefined }
+      s.nudgeImages = Object.values(images).some(Boolean) ? images : undefined
+    })
+    if (old && old !== file) await removeImage(this.nudgeImagesDir, old)
+  }
+
   /** Where the digest and today's order read your chats: stored, or live while running. */
   private get sources(): DigestSources {
     return { storage: this.storage, liveSession: (id) => this.sessionManager.getSession(id) }
@@ -102,6 +124,7 @@ export class LeadService {
       lastBriefAt: state.lastBriefAt ?? null,
       schedule: scheduleOf(state),
       briefRunning: this.briefRunning,
+      nudges: { off: !!state.nudgesOff, images: state.nudgeImages ?? {} },
     }
   }
 
