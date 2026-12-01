@@ -26,7 +26,7 @@ import {
 import { localDay } from '../dates.js'
 import { isYours } from './chat-digest.js'
 
-type ItemFacts = Pick<ActionItem, 'id' | 'status' | 'blocking' | 'snoozedUntil' | 'updatedAt' | 'progress'>
+type ItemFacts = Pick<ActionItem, 'id' | 'status' | 'blocking' | 'snoozedUntil' | 'createdAt' | 'updatedAt' | 'progress'>
 
 const dayOf = (now: number) => localDay(new Date(now))
 
@@ -39,34 +39,72 @@ export function isCounted(item: Pick<ItemFacts, 'status' | 'blocking' | 'snoozed
  * When the item last moved, as of a brief that started at `runStart`. Any
  * update before the run counts; during the run only progress the lead logged
  * from a chat does — rewording an item in the brief doesn't dodge its count.
+ * (An item touched during the run hides its earlier move: its creation is
+ * the safe floor.) A snooze that has run out counts as a move: the item has
+ * only been back since then.
  */
-export function lastMoved(item: Pick<ItemFacts, 'updatedAt' | 'progress'>, runStart: number): number {
+export function lastMoved(item: Pick<ItemFacts, 'createdAt' | 'updatedAt' | 'progress' | 'snoozedUntil'>, runStart: number): number {
   const fromChats = Math.max(0, ...(item.progress ?? []).filter((p) => p.sessionId).map((p) => p.at))
-  return Math.max(item.updatedAt < runStart ? item.updatedAt : 0, fromChats)
+  const unsnoozed = item.snoozedUntil && item.snoozedUntil < runStart ? item.snoozedUntil : 0
+  return Math.max(item.updatedAt < runStart ? item.updatedAt : item.createdAt, fromChats, unsnoozed)
 }
 
-/** Brief days the item has sat through without moving, counting the one on `day`. */
-export function quietDays(entry: ItemBriefs | undefined, item: Pick<ItemFacts, 'updatedAt' | 'progress'>, day: string, runStart: number): number {
-  if (!entry || lastMoved(item, runStart) > entry.lastAt) return 1
+/** A brief run: when it started, and whether briefs skip weekends. */
+export interface BriefRun {
+  runStart: number
+  weekdaysOnly: boolean
+}
+
+/** Brief days after local day `from`, up to and including `to` (weekdays only, when the brief skips weekends). */
+function briefDaysBetween(from: string, to: string, weekdaysOnly: boolean): number {
+  const at = (d: string) => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd) }
+  const end = at(to)
+  let n = 0
+  for (const d = at(from); ; ) {
+    d.setDate(d.getDate() + 1)
+    if (d > end) break
+    if (!weekdaysOnly || (d.getDay() !== 0 && d.getDay() !== 6)) n++
+  }
+  return n
+}
+
+/**
+ * Brief days the item has sat through without moving, counting the one on
+ * `day`. An item the brief hasn't counted yet starts from the brief days
+ * since it last moved, so one that's been sitting for weeks is flagged at
+ * once.
+ */
+export function quietDays(
+  entry: ItemBriefs | undefined,
+  item: Pick<ItemFacts, 'createdAt' | 'updatedAt' | 'progress' | 'snoozedUntil'>,
+  day: string,
+  run: BriefRun,
+): number {
+  if (!entry) {
+    // Touched during this run, before it was ever counted: nothing to dodge.
+    if (item.updatedAt >= run.runStart) return 1
+    return Math.max(1, briefDaysBetween(dayOf(lastMoved(item, run.runStart)), day, run.weekdaysOnly))
+  }
+  if (lastMoved(item, run.runStart) > entry.lastAt) return 1
   return entry.lastDay === day ? entry.days : entry.days + 1
 }
 
-/** The record after a brief (started at `runStart`, posted at `now`): counted items counted for the day; the rest dropped. */
-export function countBriefDay(prev: Record<string, ItemBriefs> | undefined, items: ItemFacts[], runStart: number, now: number): Record<string, ItemBriefs> {
+/** The record after a brief (`run`, posted at `now`): counted items counted for the day; the rest dropped. */
+export function countBriefDay(prev: Record<string, ItemBriefs> | undefined, items: ItemFacts[], run: BriefRun, now: number): Record<string, ItemBriefs> {
   const day = dayOf(now)
   const next: Record<string, ItemBriefs> = {}
   for (const item of items) {
-    if (isCounted(item, now)) next[item.id] = { days: quietDays(prev?.[item.id], item, day, runStart), lastDay: day, lastAt: now }
+    if (isCounted(item, now)) next[item.id] = { days: quietDays(prev?.[item.id], item, day, run), lastDay: day, lastAt: now }
   }
   return next
 }
 
 /** Counted items quiet for STALL_BRIEF_DAYS brief days, this one included. */
-export function stalledItems<T extends ItemFacts>(items: T[], record: Record<string, ItemBriefs> | undefined, runStart: number, now: number): { item: T; days: number }[] {
+export function stalledItems<T extends ItemFacts>(items: T[], record: Record<string, ItemBriefs> | undefined, run: BriefRun, now: number): { item: T; days: number }[] {
   const day = dayOf(now)
   return items.flatMap((item) => {
     if (!isCounted(item, now)) return []
-    const days = quietDays(record?.[item.id], item, day, runStart)
+    const days = quietDays(record?.[item.id], item, day, run)
     return days >= STALL_BRIEF_DAYS ? [{ item, days }] : []
   })
 }

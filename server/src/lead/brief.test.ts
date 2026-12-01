@@ -113,7 +113,7 @@ describe('buildBriefPrompt', () => {
     expect(prompt).toContain('ended asking you: "Do you want me to deploy it?"')
     expect(prompt).toContain('Original request: Ship the partner page')
     expect(prompt).toContain('### Partners App — your messages: 1 (24h) / 1 (7d)')
-    expect(prompt).toContain(`[${item.id.slice(0, 8)}] task · open 0d · quiet 1 brief day, last moved 0h ago: Pick the commission split`)
+    expect(prompt).toContain(`[${item.id.slice(0, 8)}] task · open 0d · quiet 1 day, last moved 0h ago: Pick the commission split`)
     expect(prompt).toContain('`post_brief` exactly once')
     expect(prompt).toContain('You never change code or files.')
   })
@@ -291,7 +291,7 @@ describe('post_brief', () => {
       projects: await storage.listProjects(), focus: [], itemBriefs: { [item.id]: { days: 3, lastDay: '2000-01-01', lastAt: now } }, today: await lead.today(now), now,
     })
     expect(prompt).toContain('## Stalled')
-    expect(prompt).toContain(`[${item.id.slice(0, 8)}] Pick the commission split (Partners App) — quiet 4 brief days`)
+    expect(prompt).toContain(`[${item.id.slice(0, 8)}] Pick the commission split (Partners App) — quiet 4 days`)
     expect(prompt).toContain("## Today's order so far")
     expect(prompt).toContain('1. Split')
     expect(prompt).toContain('- "Split": Waiting on the partner')

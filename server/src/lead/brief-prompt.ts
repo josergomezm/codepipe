@@ -8,7 +8,7 @@ import { MAX_TODAY_ENTRIES, STALL_BRIEF_DAYS, type ActionItem, type FocusItem, t
 import { MAX_OPEN_ACTIONS } from '../standup-protocol.js'
 import { localDay } from '../dates.js'
 import type { WorkspaceDigest } from './workspace-digest.js'
-import { isCounted, lastMoved, quietDays, stalledItems, type TodayView } from './today.js'
+import { isCounted, lastMoved, quietDays, stalledItems, type BriefRun, type TodayView } from './today.js'
 
 const DAY = 86_400_000
 
@@ -20,6 +20,8 @@ export interface BriefPromptInput {
   memo?: string
   /** How long each open item has sat through briefs without moving. */
   itemBriefs?: Record<string, ItemBriefs>
+  /** The brief skips weekends (so do the quiet-day counts). */
+  weekdaysOnly?: boolean
   /** Today's order so far: what's cleared, open and skipped. */
   today?: TodayView
   now: number
@@ -43,12 +45,12 @@ type OpenItem = WorkspaceDigest['openActions'][number]
 type NameOf = (id?: string) => string | null
 
 /** Open items under their project, with how much you worked there — effort next to the work. */
-function itemsSection(d: WorkspaceDigest, projectName: NameOf, itemBriefs: Record<string, ItemBriefs> | undefined, now: number): string {
+function itemsSection(d: WorkspaceDigest, projectName: NameOf, itemBriefs: Record<string, ItemBriefs> | undefined, run: BriefRun, now: number): string {
   if (!d.openActions.length) return '- None.'
   const today = localDay(new Date(now))
   const line = (a: OpenItem) => {
     const state = isCounted(a, now)
-      ? ` · quiet ${plural(quietDays(itemBriefs?.[a.id], a, today, now), 'brief day')}, last moved ${ago(lastMoved(a, now), now)}`
+      ? ` · quiet ${plural(quietDays(itemBriefs?.[a.id], a, today, run), 'day')}, last moved ${ago(lastMoved(a, now), now)}`
       : a.snoozedUntil && a.snoozedUntil > now ? ` · snoozed until ${day(a.snoozedUntil)}` : ''
     return `- [${shortId(a.id)}] ${a.kind ?? 'task'} · open ${Math.floor((now - a.createdAt) / DAY)}d${a.dueDate ? ` · due ${a.dueDate}` : ''}${a.blocking === false ? ' · non-blocking' : ''}${state}: ${a.text}${lastProgress(a)}`
   }
@@ -62,12 +64,12 @@ function itemsSection(d: WorkspaceDigest, projectName: NameOf, itemBriefs: Recor
     .join('\n\n')
 }
 
-function stalledSection(d: WorkspaceDigest, projectName: NameOf, itemBriefs: Record<string, ItemBriefs> | undefined, now: number): string {
-  const stalled = stalledItems(d.openActions, itemBriefs, now, now)
+function stalledSection(d: WorkspaceDigest, projectName: NameOf, itemBriefs: Record<string, ItemBriefs> | undefined, run: BriefRun, now: number): string {
+  const stalled = stalledItems(d.openActions, itemBriefs, run, now)
   if (!stalled.length) return ''
   return [
-    `## Stalled — open, blocking, and quiet for ${STALL_BRIEF_DAYS}+ brief days (each one MUST go under \`stalled\`)`,
-    ...stalled.map(({ item, days }) => `- [${shortId(item.id)}] ${item.text} (${projectName(item.projectId)}) — quiet ${plural(days, 'brief day')}`),
+    `## Stalled — open, blocking, and quiet for ${STALL_BRIEF_DAYS}+ days (each one MUST go under \`stalled\`)`,
+    ...stalled.map(({ item, days }) => `- [${shortId(item.id)}] ${item.text} (${projectName(item.projectId)}) — quiet ${plural(days, 'day')}`),
   ].join('\n')
 }
 
@@ -115,7 +117,9 @@ function reposSection(d: WorkspaceDigest): string {
     .join('\n')
 }
 
-export function buildBriefPrompt({ digest: d, lead, projects, focus, memo, itemBriefs, today: todayView, now }: BriefPromptInput): string {
+export function buildBriefPrompt({ digest: d, lead, projects, focus, memo, itemBriefs, weekdaysOnly = false, today: todayView, now }: BriefPromptInput): string {
+  // The prompt is built as the run starts: every update so far counts as a move.
+  const run = { runStart: now, weekdaysOnly }
   const projectName = (id?: string) => (id ? projects.find((p) => p.id === id)?.name ?? 'Removed project' : null)
   const today = new Date(now).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
 
@@ -151,9 +155,9 @@ export function buildBriefPrompt({ digest: d, lead, projects, focus, memo, itemB
     '',
     `## Chats the user closed since the last brief (finished work)\n${closed}`,
     '',
-    `## Open action items, by project (with your messages there)\n${itemsSection(d, projectName, itemBriefs, now)}`,
+    `## Open action items, by project (with your messages there)\n${itemsSection(d, projectName, itemBriefs, run, now)}`,
     '',
-    stalledSection(d, projectName, itemBriefs, now),
+    stalledSection(d, projectName, itemBriefs, run, now),
     '',
     todaySection(todayView),
     '',

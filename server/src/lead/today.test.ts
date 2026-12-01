@@ -10,9 +10,11 @@ import { STALE_ORDER, countBriefDay, cutoffFor, duplicateRefs, entryStatus, quie
 // Local times: Monday 2026-11-23 .. Thursday 2026-11-26, and Sunday 2026-11-22.
 const at = (day: number, h = 10) => new Date(2026, 10, day, h).getTime()
 const daily = { enabled: true, hour: 9, weekdaysOnly: false }
+const run = (runStart: number, weekdaysOnly = false) => ({ runStart, weekdaysOnly })
 
-const item = (over: Partial<{ status: 'open' | 'done' | 'dismissed'; blocking: boolean; snoozedUntil: number; updatedAt: number }> = {}) => ({
-  id: randomUUID(), status: 'open' as const, updatedAt: at(20), ...over,
+// Created on the 20th, last touched the morning of the first brief (the 23rd).
+const item = (over: Partial<{ status: 'open' | 'done' | 'dismissed'; blocking: boolean; snoozedUntil: number; createdAt: number; updatedAt: number }> = {}) => ({
+  id: randomUUID(), status: 'open' as const, createdAt: at(20), updatedAt: at(23, 8), ...over,
 })
 
 const msg = (role: ChatMessage['role'], timestamp: number): ChatMessage => ({ id: randomUUID(), role, content: 'x', timestamp, status: 'complete' })
@@ -27,43 +29,69 @@ describe('counting brief days', () => {
     const optional = item({ blocking: false })
     const all = [quiet, moved, snoozed, optional]
 
-    let record = countBriefDay(undefined, all, at(23), at(23))
+    let record = countBriefDay(undefined, all, run(at(23)), at(23))
     expect(record[quiet.id].days).toBe(1)
     expect(Object.keys(record)).toEqual([quiet.id, moved.id])
 
     // A second run the same day doesn't count again.
-    record = countBriefDay(record, all, at(23, 15), at(23, 15))
+    record = countBriefDay(record, all, run(at(23, 15)), at(23, 15))
     expect(record[quiet.id].days).toBe(1)
 
-    record = countBriefDay(record, all, at(24), at(24))
+    record = countBriefDay(record, all, run(at(24)), at(24))
     moved.updatedAt = at(24, 12)
-    record = countBriefDay(record, all, at(25), at(25))
+    record = countBriefDay(record, all, run(at(25)), at(25))
     expect(record[quiet.id].days).toBe(3)
     expect(record[moved.id].days).toBe(1)
-    expect(quietDays(record[quiet.id], quiet, '2026-11-26', at(26))).toBe(4)
+    expect(quietDays(record[quiet.id], quiet, '2026-11-26', run(at(26)))).toBe(4)
+  })
+
+  it('starts an item it has never counted from the days since it last moved', () => {
+    const fresh = item()
+    const stale = item({ updatedAt: at(13) })
+    const record = countBriefDay(undefined, [fresh, stale], run(at(23)), at(23))
+    expect(record[fresh.id].days).toBe(1)
+    expect(record[stale.id].days).toBe(10)
+    expect(stalledItems([fresh, stale], undefined, run(at(23)), at(23))).toEqual([{ item: stale, days: 10 }])
+  })
+
+  it('seeds by brief days: weekends skipped when the brief skips them', () => {
+    // Friday the 20th → Monday the 23rd.
+    const friday = item({ updatedAt: at(20) })
+    expect(quietDays(undefined, friday, '2026-11-23', run(at(23)))).toBe(3)
+    expect(quietDays(undefined, friday, '2026-11-23', run(at(23), true))).toBe(1)
+  })
+
+  it('counts an item back from a snooze as moved when the snooze ran out', () => {
+    const back = item({ updatedAt: at(13), snoozedUntil: at(22, 9) })
+    expect(quietDays(undefined, back, '2026-11-23', run(at(23)))).toBe(1)
+  })
+
+  it('starts an item touched during the run, never counted before, at 1', () => {
+    const old = item({ createdAt: at(1), updatedAt: at(23, 10) + 60_000 })
+    expect(quietDays(undefined, old, '2026-11-23', run(at(23, 10)))).toBe(1)
   })
 
   it('calls an item stalled on its third quiet brief day, counting this one', () => {
     const quiet = item()
-    let record = countBriefDay(undefined, [quiet], at(23), at(23))
-    expect(stalledItems([quiet], record, at(24), at(24))).toEqual([])
-    record = countBriefDay(record, [quiet], at(24), at(24))
-    expect(stalledItems([quiet], record, at(25), at(25))).toEqual([{ item: quiet, days: 3 }])
-    expect(stalledItems([{ ...quiet, blocking: false }], record, at(25), at(25))).toEqual([])
+    let record = countBriefDay(undefined, [quiet], run(at(23)), at(23))
+    expect(stalledItems([quiet], record, run(at(24)), at(24))).toEqual([])
+    record = countBriefDay(record, [quiet], run(at(24)), at(24))
+    expect(stalledItems([quiet], record, run(at(25)), at(25))).toEqual([{ item: quiet, days: 3 }])
+    expect(stalledItems([{ ...quiet, blocking: false }], record, run(at(25)), at(25))).toEqual([])
   })
 
   it("doesn't let the brief's own edits reset the count — only progress it saw in a chat", () => {
     const reworded = item()
     const progressed = item()
-    let record = countBriefDay(undefined, [reworded, progressed], at(23), at(23))
-    record = countBriefDay(record, [reworded, progressed], at(24), at(24))
+    let record = countBriefDay(undefined, [reworded, progressed], run(at(23)), at(23))
+    record = countBriefDay(record, [reworded, progressed], run(at(24)), at(24))
     // During the run on the 25th (started 10:00), the lead rewords one item and logs chat progress on the other.
     const runStart = at(25)
     reworded.updatedAt = at(25, 10) + 60_000
     progressed.updatedAt = at(25, 10) + 60_000
     Object.assign(progressed, { progress: [{ id: randomUUID(), at: at(25, 10) + 60_000, text: 'Shipped v2', sessionId: randomUUID() }] })
-    expect(stalledItems([reworded, progressed], record, runStart, at(25, 10) + 120_000).map((s) => s.item)).toEqual([reworded])
-    record = countBriefDay(record, [reworded, progressed], runStart, at(25, 10) + 120_000)
+    expect(stalledItems([reworded, progressed], record, run(runStart), at(25, 10) + 120_000).map((s) => s.item)).toEqual([reworded])
+    record = countBriefDay(record, [reworded, progressed], run(runStart), at(25, 10) + 120_000)
     expect(record[reworded.id].days).toBe(3)
     expect(record[progressed.id].days).toBe(1)
   })

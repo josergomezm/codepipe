@@ -58,8 +58,15 @@ choose.
     now" runs in one day count once.
   - Only open, blocking, unsnoozed items are counted. The rest drop out of the
     record.
-  - The prompt shows it on every item line: "quiet 3 brief days, last moved
-    6d ago".
+  - An item the brief hasn't counted yet starts from the brief days since it
+    last moved (weekends skipped when the brief skips them). Items that sat
+    for weeks before this existed are flagged at the first brief, not three
+    briefs later.
+  - A snooze that ran out counts as a move.
+  - An item touched during the run starts at 1 if it was never counted; if
+    it was, its creation date is the floor, so rewording doesn't reset it.
+  - The prompt shows it on every item line: "quiet 3 days, last moved 6d
+    ago". The card's "Not moving" badge says "3 days".
 - **Effort next to items.** Open items are grouped under their project with
   your message counts there (24h / 7d).
 - **Stalled rule.** An item quiet for 3+ brief days (this one included) is

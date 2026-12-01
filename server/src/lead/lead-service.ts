@@ -213,7 +213,7 @@ export class LeadService {
       )
       const prompt = buildBriefPrompt({
         digest, lead: lead!, projects, focus: state.focus, memo: state.memo,
-        itemBriefs: state.itemBriefs, today: await this.today(startedAt), now: startedAt,
+        itemBriefs: state.itemBriefs, weekdaysOnly: scheduleOf(state).weekdaysOnly, today: await this.today(startedAt), now: startedAt,
       })
       this.track(this.finishBrief(session.id, prompt, startedAt))
       return { ran: true, sessionId: session.id }

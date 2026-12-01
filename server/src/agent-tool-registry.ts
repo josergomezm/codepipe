@@ -1278,6 +1278,8 @@ const postBrief: ToolDef = {
     // One brief per run: refuse a second one since the run's prompt.
     const thread = sessionManager.getSession(ctx.session.id)?.messages ?? []
     const promptAt = lastUserMessage(ctx)?.timestamp ?? 0
+    // The brief's run started at its prompt; with no prompt, nothing ran before now.
+    const run = { runStart: promptAt || now, weekdaysOnly: scheduleOf(state).weekdaysOnly }
     if (thread.some((m) => m.metadata?.kind === 'brief' && m.timestamp >= promptAt)) {
       return { text: 'The brief for this run is already posted — continue with save_memo and your reply.', isError: true }
     }
@@ -1295,7 +1297,7 @@ const postBrief: ToolDef = {
     const stalled = (a.stalled ?? []).flatMap((st) => {
       const item = matchById(openItems, st.item)
       if (!item) { unknown.push(`item "${st.item}"`); return [] }
-      const briefDays = quietDays(state.itemBriefs?.[item.id], item, localDay(now), promptAt)
+      const briefDays = quietDays(state.itemBriefs?.[item.id], item, localDay(now), run)
       return [{ itemId: item.id, text: item.text, projectName: projectName(item.projectId), briefDays, suggestion: st.suggestion, why: st.why }]
     })
     const waiting = (a.waiting_on_you ?? []).flatMap((w) => {
@@ -1337,7 +1339,7 @@ const postBrief: ToolDef = {
     // Every stalled item gets a verdict: refused once per run, then filled in
     // by code, so a brief never fails (or loops) over it.
     const covered = new Set(stalled.map((s) => s.itemId))
-    const missing = stalledItems(openItems, state.itemBriefs, promptAt, now).filter(({ item }) => !covered.has(item.id))
+    const missing = stalledItems(openItems, state.itemBriefs, run, now).filter(({ item }) => !covered.has(item.id))
     if (missing.length) {
       if (!(state.stalledRefusedAt && state.stalledRefusedAt >= promptAt)) {
         await storage.updateLeadState((s) => { s.stalledRefusedAt = now })
@@ -1347,7 +1349,7 @@ const postBrief: ToolDef = {
         }
       }
       for (const { item, days } of missing) {
-        stalled.push({ itemId: item.id, text: item.text, projectName: projectName(item.projectId), briefDays: days, suggestion: 'push', why: `Quiet for ${days} brief days with no progress.` })
+        stalled.push({ itemId: item.id, text: item.text, projectName: projectName(item.projectId), briefDays: days, suggestion: 'push', why: `Quiet for ${days} days with no progress.` })
       }
     }
 
@@ -1373,7 +1375,7 @@ const postBrief: ToolDef = {
     // The brief sets today's order and counts the day for every open item.
     const view = resolveToday(state.today, items, chats, scheduleOf(state), now)
     await storage.updateLeadState((s) => {
-      s.itemBriefs = countBriefDay(s.itemBriefs, items, promptAt, now)
+      s.itemBriefs = countBriefDay(s.itemBriefs, items, run, now)
       // Lines for #1's nudges, in the lead's voice: used while it stays #1.
       const lines = a.nudge_lines
       const first = order[0]

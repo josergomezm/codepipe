@@ -247,7 +247,7 @@ const smallBtn = 'shrink-0 rounded px-1.5 py-0.5 text-gray-600 hover:bg-gray-100
           <h4 :class="sectionTitle">Not moving</h4>
           <div class="flex flex-col gap-1.5">
             <div v-for="s in brief.stalled" :key="s.itemId" class="flex items-start gap-2 text-xs">
-              <span class="mt-px shrink-0 rounded bg-amber-100 px-1.5 tabular-nums text-amber-800 dark:bg-amber-900/30 dark:text-amber-300" :title="`Quiet for ${s.briefDays} brief days`">{{ s.briefDays }} {{ s.briefDays === 1 ? 'brief' : 'briefs' }}</span>
+              <span class="mt-px shrink-0 rounded bg-amber-100 px-1.5 tabular-nums text-amber-800 dark:bg-amber-900/30 dark:text-amber-300" :title="`Quiet for ${s.briefDays} days`">{{ s.briefDays }} {{ s.briefDays === 1 ? 'day' : 'days' }}</span>
               <div class="min-w-0 flex-1">
                 <p class="truncate text-gray-700 dark:text-gray-300" :title="s.text">{{ s.text }} <span class="text-gray-400 dark:text-gray-500">· {{ s.projectName }}</span></p>
                 <p class="text-gray-500 dark:text-gray-400"><span class="font-medium text-gray-700 dark:text-gray-300">{{ STALLED[s.suggestion] }}:</span> {{ s.why }}</p>
